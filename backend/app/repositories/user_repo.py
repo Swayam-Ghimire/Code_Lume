@@ -3,6 +3,7 @@
 from sqlalchemy.orm import Session
 
 from app.models.user import User
+from app.schemas.user import UserRegister
 from app.core.security import hash_password
 
 
@@ -15,7 +16,7 @@ def get_user_by_id(db: Session, user_id: int) -> User | None:
 
 
 def create_user(db: Session, user: UserRegister):
-    hashed_pwd = get_password_hash(user.password)
+    hashed_pwd = hash_password(user.password)
     db_user = User(
         email=user.email,
         name=user.name,
@@ -23,5 +24,5 @@ def create_user(db: Session, user: UserRegister):
     )
     db.add(db_user)
     db.commit()
-    db.refresh(user)
-    return user
+    db.refresh(db_user)
+    return db_user

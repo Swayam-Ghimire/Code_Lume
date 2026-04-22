@@ -3,6 +3,13 @@
     <nav class="navbar">
       <div class="nav-brand">CodeLume</div>
       <div class="nav-links">
+        <select v-model="selectedExample" @change="loadExample" class="example-select">
+          <option value="">Load Example...</option>
+          <option value="bubble">Bubble Sort</option>
+          <option value="fibonacci">Fibonacci</option>
+          <option value="factorial">Factorial Map</option>
+        </select>
+        <button @click="toggleTheme" class="theme-btn">{{ theme === 'light' ? '🌙' : '☀️' }}</button>
         <router-link to="/">Visualizer</router-link>
         <router-link to="/history">History</router-link>
         <button @click="logout" class="logout-btn">Logout</button>
@@ -13,7 +20,9 @@
       <div class="left-panel">
         <div class="panel-header">
           <h2>Editor</h2>
-          <div class="badge" v-if="complexity">Complexity: {{ complexity }}</div>
+          <div class="badge" :class="'complexity-' + (complexity.replace(/[^a-zA-Z1]/g, '') || 'default').toLowerCase()" v-if="complexity">
+            Complexity: {{ complexity }}
+          </div>
           <button @click="analyze" :disabled="analyzing" class="analyze-btn">
             {{ analyzing ? 'Analyzing...' : 'Visualize' }}
           </button>
@@ -61,6 +70,7 @@ import { useRouter } from 'vue-router'
 import api from '@/api'
 import MonacoEditor from '@/components/MonacoEditor.vue'
 import ExecutionPlayback from '@/components/ExecutionPlayback.vue'
+import * as monaco from 'monaco-editor'
 
 const router = useRouter()
 const code = ref("a = 5\nb = 10\nc = a + b\nprint(c)\n\nfor i in range(3):\n  print(f'Loop {i}')")
@@ -70,6 +80,50 @@ const aiExplanation = ref('')
 const analyzing = ref(false)
 const syntaxError = ref(null)
 const editorRef = ref(null)
+const theme = ref(localStorage.getItem('theme') || 'dark')
+const selectedExample = ref('')
+
+const examples = {
+  bubble: `def bubble_sort(arr):
+    n = len(arr)
+    for i in range(n):
+        for j in range(0, n - i - 1):
+            if arr[j] > arr[j + 1]:
+                arr[j], arr[j + 1] = arr[j + 1], arr[j]
+    return arr
+
+# Test the function
+numbers = [64, 34, 25, 12, 22, 11, 90]
+print(bubble_sort(numbers))`,
+  fibonacci: `def fib(n):
+    if n <= 1:
+        return n
+    return fib(n-1) + fib(n-2)
+
+# Calculate 5th fibonacci
+print(fib(5))`,
+  factorial: `def factorial(n):
+    if n == 0:
+        return 1
+    return n * factorial(n-1)
+
+print(factorial(5))`
+}
+
+const toggleTheme = () => {
+  theme.value = theme.value === 'light' ? 'dark' : 'light'
+  localStorage.setItem('theme', theme.value)
+  document.documentElement.setAttribute('data-theme', theme.value)
+  if (typeof monaco !== 'undefined') {
+    monaco.editor.setTheme(theme.value === 'light' ? 'vs-light' : 'vs-dark')
+  }
+}
+
+const loadExample = () => {
+  if (selectedExample.value && examples[selectedExample.value]) {
+    code.value = examples[selectedExample.value]
+  }
+}
 
 let validateTimeout = null
 
@@ -78,10 +132,25 @@ const debouncedValidate = (val) => {
   validateTimeout = setTimeout(async () => {
     try {
       const { data } = await api.post('/code/validate', { code: val })
+      const monacoEditor = editorRef.value?.getEditor()
       if (!data.valid) {
         syntaxError.value = data
+        if (monacoEditor && typeof monaco !== 'undefined') {
+           const model = monacoEditor.getModel()
+           monaco.editor.setModelMarkers(model, "owner", [{
+              startLineNumber: data.line || 1,
+              startColumn: data.col || 1,
+              endLineNumber: data.line || 1,
+              endColumn: 100,
+              message: data.error,
+              severity: monaco.MarkerSeverity.Error
+           }])
+        }
       } else {
         syntaxError.value = null
+        if (monacoEditor && typeof monaco !== 'undefined') {
+           monaco.editor.setModelMarkers(monacoEditor.getModel(), "owner", [])
+        }
       }
     } catch (err) {
       console.error('Validation failed', err)
@@ -214,7 +283,6 @@ h2 {
 }
 
 .badge {
-  background: var(--accent);
   color: white;
   padding: 0.25rem 0.75rem;
   border-radius: 20px;
@@ -222,10 +290,33 @@ h2 {
   font-weight: 600;
 }
 
+.complexity-o1 { background: var(--success); }
+.complexity-ologn { background: var(--success); }
+.complexity-on { background: var(--warning); }
+.complexity-onlogn { background: var(--warning); filter: brightness(0.9); }
+.complexity-on2, .complexity-on3, .complexity-o2n { background: var(--error); }
+.complexity-default { background: var(--accent); }
+
 .analyze-btn {
   background: var(--primary);
   color: white;
   padding: 0.5rem 1.5rem;
+}
+
+.example-select {
+  background: var(--bg-soft);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.4rem;
+  outline: none;
+}
+
+.theme-btn {
+  background: transparent;
+  padding: 0.2rem 0.5rem;
+  font-size: 1.2rem;
+  border: 1px solid var(--border);
 }
 
 .editor-wrapper {
