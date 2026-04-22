@@ -6,6 +6,11 @@
       
       <form @submit.prevent="handleRegister">
         <div class="form-group">
+          <label>Full Name</label>
+          <input v-model="name" type="text" placeholder="John Doe" required />
+        </div>
+
+        <div class="form-group">
           <label>Email</label>
           <input v-model="email" type="email" placeholder="you@example.com" required />
         </div>
@@ -40,6 +45,7 @@ import { useRouter } from 'vue-router'
 import api from '@/api'
 
 const email = ref('')
+const name = ref('')
 const password = ref('')
 const confirmPassword = ref('')
 const error = ref('')
@@ -57,6 +63,7 @@ const handleRegister = async () => {
   try {
     await api.post('/auth/register', {
       email: email.value,
+      name: name.value,
       password: password.value
     })
     // Auto login after register? Or just redirect to login

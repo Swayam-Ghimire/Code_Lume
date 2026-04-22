@@ -14,9 +14,14 @@ def get_user_by_id(db: Session, user_id: int) -> User | None:
     return db.query(User).filter(User.id == user_id).first()
 
 
-def create_user(db: Session, email: str, password: str) -> User:
-    user = User(email=email, hashed_password=hash_password(password))
-    db.add(user)
+def create_user(db: Session, user: UserRegister):
+    hashed_pwd = get_password_hash(user.password)
+    db_user = User(
+        email=user.email,
+        name=user.name,
+        hashed_password=hashed_pwd
+    )
+    db.add(db_user)
     db.commit()
     db.refresh(user)
     return user
