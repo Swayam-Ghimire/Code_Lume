@@ -38,7 +38,7 @@
         <tbody>
           <tr v-for="(val, name) in currentStep?.variables" :key="name">
             <td class="var-name">{{ name }}</td>
-            <td class="var-value">{{ val }}</td>
+            <td class="var-value" :title="rawValue(val)">{{ formatValue(val) }}</td>
           </tr>
           <tr v-if="!currentStep || Object.keys(currentStep.variables).length === 0">
             <td colspan="2" class="empty">No variables defined yet</td>
@@ -68,6 +68,26 @@ const playing = ref(false)
 let playInterval = null
 
 const currentStep = computed(() => props.steps[currentStepIndex.value] || null)
+
+const formatValue = (val) => {
+  if (val === null || val === undefined) return 'None'
+  if (typeof val === 'object' && val.__type === 'object') {
+    const attrs = Object.entries(val.attrs || {})
+      .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
+      .join(', ')
+    return `${val.class}(${attrs})`
+  }
+  if (Array.isArray(val)) return JSON.stringify(val)
+  if (typeof val === 'object') return JSON.stringify(val)
+  if (typeof val === 'string' && val.length > 80) return val.slice(0, 80) + '...'
+  return String(val)
+}
+
+const rawValue = (val) => {
+  if (val === null || val === undefined) return 'None'
+  if (typeof val === 'object') return JSON.stringify(val, null, 2)
+  return String(val)
+}
 
 const accumulatedOutput = computed(() => {
   if (!props.steps.length) return ''
@@ -243,6 +263,11 @@ td {
 
 .var-value {
   font-family: 'JetBrains Mono', monospace;
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: default;
 }
 
 .empty {

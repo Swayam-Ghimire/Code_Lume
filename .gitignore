@@ -21,3 +21,6 @@ dist/
 
 # ENV
 backend/app/core/config.py
+
+# Setup
+setup_windows.ps1
