@@ -9,7 +9,6 @@
           <option value="fibonacci">Fibonacci</option>
           <option value="factorial">Factorial Map</option>
         </select>
-        <button @click="toggleTheme" class="theme-btn">{{ theme === 'light' ? '🌙' : '☀️' }}</button>
         <router-link to="/">Visualizer</router-link>
         <router-link to="/history">History</router-link>
         <button @click="logout" class="logout-btn">Logout</button>
@@ -80,7 +79,6 @@ const aiExplanation = ref('')
 const analyzing = ref(false)
 const syntaxError = ref(null)
 const editorRef = ref(null)
-const theme = ref(localStorage.getItem('theme') || 'dark')
 const selectedExample = ref('')
 
 const examples = {
@@ -108,15 +106,6 @@ print(fib(5))`,
     return n * factorial(n-1)
 
 print(factorial(5))`
-}
-
-const toggleTheme = () => {
-  theme.value = theme.value === 'light' ? 'dark' : 'light'
-  localStorage.setItem('theme', theme.value)
-  document.documentElement.setAttribute('data-theme', theme.value)
-  if (typeof monaco !== 'undefined') {
-    monaco.editor.setTheme(theme.value === 'light' ? 'vs-light' : 'vs-dark')
-  }
 }
 
 const loadExample = () => {
