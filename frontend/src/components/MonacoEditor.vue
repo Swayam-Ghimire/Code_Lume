@@ -21,7 +21,7 @@ onMounted(() => {
   editor = monaco.editor.create(editorEl.value, {
     value: props.modelValue,
     language: props.language,
-    theme: localStorage.getItem('theme') === 'light' ? 'vs-light' : 'vs-dark',
+    theme: 'vs-dark',
     automaticLayout: true,
     fontSize: 14,
     fontFamily: 'JetBrains Mono, monospace',

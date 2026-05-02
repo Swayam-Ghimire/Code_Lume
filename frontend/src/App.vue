@@ -6,7 +6,7 @@
 import { onMounted } from 'vue'
 
 onMounted(() => {
-  const theme = localStorage.getItem('theme') || 'dark';
+  const theme = 'dark';
   document.documentElement.setAttribute('data-theme', theme);
 })
 </script>
