@@ -12,6 +12,9 @@ Supported constructs:
     - if / elif / else
     - Simple function definitions & calls
     - return statements
+    - Comprehensions (list, set, dict, generator)
+    - Built-in methods on list, dict, str
+    - Basic class definitions and instantiation (OOP)
 
 Unsupported constructs raise a graceful UnsupportedConstructError.
 """
@@ -21,6 +24,7 @@ from __future__ import annotations
 import ast
 import copy
 import operator
+from dataclasses import dataclass, field
 from typing import Any
 
 from app.engine.explainer import explain_node
@@ -29,6 +33,20 @@ from app.engine.explainer import explain_node
 
 MAX_LOOP_ITERATIONS = 200   # safety cap
 MAX_TOTAL_STEPS = 1000      # prevent runaway traces
+
+# ────────────────────── OOP instance representation ──────────────────────
+
+
+class _SimObject:
+    """Lightweight representation of a user-defined class instance."""
+
+    def __init__(self, class_name: str):
+        self.class_name = class_name
+        self.attrs: dict[str, Any] = {}
+
+    def __repr__(self) -> str:
+        items = ", ".join(f"{k}={v!r}" for k, v in self.attrs.items())
+        return f"{self.class_name}({items})"
 
 # ────────────────────── exceptions ──────────────────────
 
@@ -81,7 +99,7 @@ def simulate(source: str) -> list[dict]:
         ctx.steps.append({
             "line": 0,
             "code": "",
-            "variables": copy.deepcopy(ctx.variables),
+            "variables": _safe_deepcopy(ctx.variables),
             "explanation": f"⚠️ Unsupported: {exc}",
             "output": None,
         })
@@ -89,7 +107,7 @@ def simulate(source: str) -> list[dict]:
         ctx.steps.append({
             "line": 0,
             "code": "",
-            "variables": copy.deepcopy(ctx.variables),
+            "variables": _safe_deepcopy(ctx.variables),
             "explanation": f"❌ Runtime error: {exc}",
             "output": None,
         })
@@ -107,6 +125,7 @@ class _SimContext:
         self.source_lines = source_lines
         self.variables: dict[str, Any] = {}
         self.functions: dict[str, ast.FunctionDef] = {}
+        self.classes: dict[str, ast.ClassDef] = {}
         self.steps: list[dict] = []
         self.total_steps = 0
 
@@ -119,10 +138,39 @@ class _SimContext:
         self.steps.append({
             "line": lineno,
             "code": code.rstrip(),
-            "variables": copy.deepcopy(self.variables),
+            "variables": _safe_deepcopy(self.variables),
             "explanation": explanation,
             "output": output,
         })
+
+
+# ────────────────────── safe deep copy ──────────────────────
+
+
+def _safe_deepcopy(variables: dict[str, Any]) -> dict[str, Any]:
+    """Deep copy variables, converting _SimObject instances to their repr."""
+    result = {}
+    for k, v in variables.items():
+        result[k] = _copy_value(v)
+    return result
+
+
+def _copy_value(value: Any) -> Any:
+    """Recursively copy a value, converting _SimObject to a string repr."""
+    if isinstance(value, _SimObject):
+        return repr(value)
+    if isinstance(value, dict):
+        return {_copy_value(dk): _copy_value(dv) for dk, dv in value.items()}
+    if isinstance(value, list):
+        return [_copy_value(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_copy_value(item) for item in value)
+    if isinstance(value, set):
+        return {_copy_value(item) for item in value}
+    try:
+        return copy.deepcopy(value)
+    except Exception:
+        return repr(value)
 
 
 # ────────────────────── execution helpers ──────────────────────
@@ -162,6 +210,10 @@ def _exec_node(node: ast.stmt, ctx: _SimContext):
     elif isinstance(node, ast.FunctionDef):
         _exec_function_def(node, ctx)
 
+    # ── class definition ──
+    elif isinstance(node, ast.ClassDef):
+        _exec_class_def(node, ctx)
+
     # ── return ──
     elif isinstance(node, ast.Return):
         _exec_return(node, ctx)
@@ -178,7 +230,7 @@ def _exec_node(node: ast.stmt, ctx: _SimContext):
         raise UnsupportedConstructError(
             f"'{type(node).__name__}' statements are not supported. "
             "CodeLume supports variable assignments, arithmetic, print, loops, "
-            "conditionals, and simple function definitions."
+            "conditionals, function definitions, class definitions, and comprehensions."
         )
 
 
@@ -210,8 +262,27 @@ def _assign_target(target: ast.AST, value: Any, ctx: _SimContext):
     elif isinstance(target, ast.Tuple) and isinstance(value, (tuple, list)):
         for t, v in zip(target.elts, value):
             _assign_target(t, v, ctx)
+    elif isinstance(target, ast.Attribute):
+        # Support self.attr = value (OOP)
+        obj = _eval_expr(target.value, ctx)
+        if isinstance(obj, _SimObject):
+            obj.attrs[target.attr] = value
+        else:
+            raise UnsupportedConstructError(
+                "Attribute assignment is only supported on class instances (self.attr = value)."
+            )
+    elif isinstance(target, ast.Subscript):
+        # Support list[index] = value and dict[key] = value
+        obj = _eval_expr(target.value, ctx)
+        key = _eval_expr(target.slice, ctx)
+        try:
+            obj[key] = value
+        except (IndexError, KeyError, TypeError) as e:
+            raise RuntimeSimulationError(str(e))
     else:
-        raise UnsupportedConstructError("Only simple variable and tuple-unpacking assignments are supported.")
+        raise UnsupportedConstructError(
+            "Only simple variable, tuple-unpacking, attribute, and subscript assignments are supported."
+        )
 
 
 # ───────── expressions ─────────
@@ -223,6 +294,10 @@ def _exec_expr(node: ast.Expr, ctx: _SimContext):
             output_str = result if isinstance(result, str) else str(result)
             explanation = explain_node(node, ctx.variables)
             ctx.snapshot(node, explanation, output=output_str)
+        elif _is_method_call(node.value):
+            # Mutating method calls produce a snapshot with updated state
+            explanation = explain_node(node, ctx.variables)
+            ctx.snapshot(node, explanation)
         else:
             explanation = explain_node(node, ctx.variables)
             ctx.snapshot(node, explanation)
@@ -294,6 +369,19 @@ class _ReturnSignal(Exception):
         self.value = value
 
 
+# ───────── classes (OOP) ─────────
+
+def _exec_class_def(node: ast.ClassDef, ctx: _SimContext):
+    """Store a class definition and register any methods defined inside it."""
+    ctx.classes[node.name] = node
+    method_names = [
+        item.name for item in node.body
+        if isinstance(item, ast.FunctionDef)
+    ]
+    explanation = explain_node(node, ctx.variables, method_names=method_names)
+    ctx.snapshot(node, explanation)
+
+
 # ────────────────────── expression evaluator ──────────────────────
 
 def _eval_expr(node: ast.expr, ctx: _SimContext) -> Any:
@@ -335,6 +423,9 @@ def _eval_expr(node: ast.expr, ctx: _SimContext) -> Any:
     if isinstance(node, ast.Tuple):
         return tuple(_eval_expr(e, ctx) for e in node.elts)
 
+    if isinstance(node, ast.Set):
+        return {_eval_expr(e, ctx) for e in node.elts}
+
     if isinstance(node, ast.Dict):
         keys = [_eval_expr(k, ctx) if k else None for k in node.keys]
         values = [_eval_expr(v, ctx) for v in node.values]
@@ -350,6 +441,13 @@ def _eval_expr(node: ast.expr, ctx: _SimContext) -> Any:
 
     if isinstance(node, ast.Attribute):
         obj = _eval_expr(node.value, ctx)
+        # Handle _SimObject attribute access
+        if isinstance(obj, _SimObject):
+            if node.attr in obj.attrs:
+                return obj.attrs[node.attr]
+            raise RuntimeSimulationError(
+                f"'{obj.class_name}' instance has no attribute '{node.attr}'"
+            )
         try:
             return getattr(obj, node.attr)
         except AttributeError:
@@ -370,17 +468,150 @@ def _eval_expr(node: ast.expr, ctx: _SimContext) -> Any:
                 parts.append(str(_eval_expr(v, ctx)))
         return "".join(parts)
 
+    # ── comprehensions ──
+    if isinstance(node, ast.ListComp):
+        return _eval_list_comp(node, ctx)
+
+    if isinstance(node, ast.SetComp):
+        return _eval_set_comp(node, ctx)
+
+    if isinstance(node, ast.DictComp):
+        return _eval_dict_comp(node, ctx)
+
+    if isinstance(node, ast.GeneratorExp):
+        # Evaluate generator expressions eagerly as a list for simulation purposes
+        return _eval_generator_exp(node, ctx)
+
+    if isinstance(node, ast.Slice):
+        lower = _eval_expr(node.lower, ctx) if node.lower else None
+        upper = _eval_expr(node.upper, ctx) if node.upper else None
+        step = _eval_expr(node.step, ctx) if node.step else None
+        return slice(lower, upper, step)
+
+    if isinstance(node, ast.Starred):
+        return _eval_expr(node.value, ctx)
+
     raise UnsupportedConstructError(
         f"Expression type '{type(node).__name__}' is not supported."
     )
 
 
+# ───────── comprehensions ─────────
+
+def _eval_comprehension_loop(
+    generators: list[ast.comprehension],
+    gen_idx: int,
+    ctx: _SimContext,
+    body_fn,
+    iteration_count: list[int],
+):
+    """
+    Recursively iterate through comprehension generators.
+    Calls body_fn() for each valid combination of loop variables.
+    """
+    if gen_idx >= len(generators):
+        body_fn()
+        return
+
+    gen = generators[gen_idx]
+    iterable = _eval_expr(gen.iter, ctx)
+    try:
+        iterable = list(iterable)
+    except TypeError:
+        raise RuntimeSimulationError(f"Cannot iterate over {type(iterable).__name__}")
+
+    target_name = _target_name(gen.target)
+
+    for val in iterable:
+        iteration_count[0] += 1
+        if iteration_count[0] > MAX_LOOP_ITERATIONS:
+            raise RuntimeSimulationError("Comprehension exceeded maximum iterations.")
+
+        ctx.variables[target_name] = val
+
+        # Check all if-conditions (filters)
+        all_pass = True
+        for if_clause in gen.ifs:
+            if not _eval_expr(if_clause, ctx):
+                all_pass = False
+                break
+
+        if all_pass:
+            _eval_comprehension_loop(generators, gen_idx + 1, ctx, body_fn, iteration_count)
+
+
+def _eval_list_comp(node: ast.ListComp, ctx: _SimContext) -> list:
+    """Evaluate a list comprehension: [expr for x in iter if cond]."""
+    result: list[Any] = []
+    saved_vars = copy.deepcopy(ctx.variables)
+    iteration_count = [0]
+
+    def body():
+        result.append(_eval_expr(node.elt, ctx))
+
+    _eval_comprehension_loop(node.generators, 0, ctx, body, iteration_count)
+
+    # Restore variables (comprehension variables are local)
+    ctx.variables = saved_vars
+    return result
+
+
+def _eval_set_comp(node: ast.SetComp, ctx: _SimContext) -> set:
+    """Evaluate a set comprehension: {expr for x in iter if cond}."""
+    result: set[Any] = set()
+    saved_vars = copy.deepcopy(ctx.variables)
+    iteration_count = [0]
+
+    def body():
+        result.add(_eval_expr(node.elt, ctx))
+
+    _eval_comprehension_loop(node.generators, 0, ctx, body, iteration_count)
+    ctx.variables = saved_vars
+    return result
+
+
+def _eval_dict_comp(node: ast.DictComp, ctx: _SimContext) -> dict:
+    """Evaluate a dict comprehension: {key: val for x in iter if cond}."""
+    result: dict[Any, Any] = {}
+    saved_vars = copy.deepcopy(ctx.variables)
+    iteration_count = [0]
+
+    def body():
+        k = _eval_expr(node.key, ctx)
+        v = _eval_expr(node.value, ctx)
+        result[k] = v
+
+    _eval_comprehension_loop(node.generators, 0, ctx, body, iteration_count)
+    ctx.variables = saved_vars
+    return result
+
+
+def _eval_generator_exp(node: ast.GeneratorExp, ctx: _SimContext) -> list:
+    """Evaluate a generator expression eagerly (treated as a list for simulation)."""
+    result: list[Any] = []
+    saved_vars = copy.deepcopy(ctx.variables)
+    iteration_count = [0]
+
+    def body():
+        result.append(_eval_expr(node.elt, ctx))
+
+    _eval_comprehension_loop(node.generators, 0, ctx, body, iteration_count)
+    ctx.variables = saved_vars
+    return result
+
+
 # ───────── function calls ─────────
 
 def _eval_call(node: ast.Call, ctx: _SimContext) -> Any:
+    """Evaluate a function or method call."""
+
+    # ── Method calls: obj.method(args) ──
+    if isinstance(node.func, ast.Attribute):
+        return _eval_method_call(node, ctx)
+
     func_name = _expr_name(node.func)
 
-    # Built-in functions
+    # ── Built-in functions ──
     if func_name == "print":
         args = [_eval_expr(a, ctx) for a in node.args]
         return " ".join(str(a) for a in args)
@@ -421,21 +652,406 @@ def _eval_call(node: ast.Call, ctx: _SimContext) -> Any:
 
     if func_name == "type":
         args = [_eval_expr(a, ctx) for a in node.args]
+        if isinstance(args[0], _SimObject):
+            return args[0].class_name
         return type(args[0]).__name__
 
     if func_name == "input":
         return ""  # Simulate empty input
 
-    # User-defined functions
+    if func_name == "sorted":
+        args = [_eval_expr(a, ctx) for a in node.args]
+        reverse = False
+        for kw in node.keywords:
+            if kw.arg == "reverse":
+                reverse = _eval_expr(kw.value, ctx)
+        return sorted(args[0], reverse=reverse)
+
+    if func_name == "enumerate":
+        args = [_eval_expr(a, ctx) for a in node.args]
+        start = 0
+        if len(args) > 1:
+            start = args[1]
+        return list(enumerate(args[0], start=start))
+
+    if func_name == "zip":
+        args = [_eval_expr(a, ctx) for a in node.args]
+        return list(zip(*args))
+
+    if func_name == "sum":
+        args = [_eval_expr(a, ctx) for a in node.args]
+        if len(args) == 2:
+            return sum(args[0], args[1])
+        return sum(args[0])
+
+    if func_name == "round":
+        args = [_eval_expr(a, ctx) for a in node.args]
+        if len(args) == 2:
+            return round(args[0], args[1])
+        return round(args[0])
+
+    if func_name == "list":
+        args = [_eval_expr(a, ctx) for a in node.args]
+        return list(args[0]) if args else []
+
+    if func_name == "dict":
+        args = [_eval_expr(a, ctx) for a in node.args]
+        if args:
+            return dict(args[0])
+        # Handle keyword arguments: dict(a=1, b=2)
+        if node.keywords:
+            return {kw.arg: _eval_expr(kw.value, ctx) for kw in node.keywords}
+        return {}
+
+    if func_name == "set":
+        args = [_eval_expr(a, ctx) for a in node.args]
+        return set(args[0]) if args else set()
+
+    if func_name == "tuple":
+        args = [_eval_expr(a, ctx) for a in node.args]
+        return tuple(args[0]) if args else ()
+
+    if func_name == "isinstance":
+        args = [_eval_expr(a, ctx) for a in node.args]
+        obj = args[0]
+        type_name = args[1] if isinstance(args[1], str) else str(args[1])
+        # For _SimObject, check against class name
+        if isinstance(obj, _SimObject):
+            return obj.class_name == type_name
+        # For Python built-ins, check type name
+        return type(obj).__name__ == type_name
+
+    if func_name == "bool":
+        args = [_eval_expr(a, ctx) for a in node.args]
+        return bool(args[0]) if args else False
+
+    if func_name == "repr":
+        args = [_eval_expr(a, ctx) for a in node.args]
+        return repr(args[0])
+
+    # ── Class instantiation ──
+    if func_name in ctx.classes:
+        return _instantiate_class(func_name, node.args, node.keywords, ctx)
+
+    # ── User-defined functions ──
     if func_name in ctx.functions:
         return _call_user_function(func_name, node.args, ctx)
 
     raise UnsupportedConstructError(
         f"Function '{func_name}()' is not supported. "
         "Supported: print, range, len, int, float, str, abs, max, min, "
-        "and simple user-defined functions."
+        "sorted, enumerate, zip, sum, round, list, dict, set, tuple, isinstance, "
+        "and simple user-defined functions/classes."
     )
 
+
+# ───────── method calls ─────────
+
+# Supported methods by type
+_LIST_METHODS = {
+    "append", "pop", "insert", "remove", "sort", "reverse",
+    "extend", "copy", "count", "index", "clear",
+}
+_DICT_METHODS = {
+    "get", "keys", "values", "items", "update", "pop",
+    "setdefault", "copy", "clear",
+}
+_STR_METHODS = {
+    "split", "join", "strip", "lstrip", "rstrip",
+    "upper", "lower", "replace", "startswith", "endswith",
+    "find", "count", "format", "title", "capitalize",
+    "isdigit", "isalpha", "isalnum", "isupper", "islower",
+}
+_SET_METHODS = {
+    "add", "remove", "discard", "pop", "clear",
+    "union", "intersection", "difference", "copy",
+}
+
+
+def _eval_method_call(node: ast.Call, ctx: _SimContext) -> Any:
+    """Evaluate obj.method(args) calls."""
+    attr_node = node.func
+    assert isinstance(attr_node, ast.Attribute)
+
+    obj = _eval_expr(attr_node.value, ctx)
+    method_name = attr_node.attr
+    args = [_eval_expr(a, ctx) for a in node.args]
+
+    # ── _SimObject instance method calls ──
+    if isinstance(obj, _SimObject):
+        return _call_instance_method(obj, method_name, args, ctx)
+
+    # ── List methods ──
+    if isinstance(obj, list):
+        return _eval_list_method(obj, method_name, args, ctx)
+
+    # ── Dict methods ──
+    if isinstance(obj, dict):
+        return _eval_dict_method(obj, method_name, args, ctx)
+
+    # ── String methods ──
+    if isinstance(obj, str):
+        return _eval_str_method(obj, method_name, args)
+
+    # ── Set methods ──
+    if isinstance(obj, set):
+        return _eval_set_method(obj, method_name, args)
+
+    raise UnsupportedConstructError(
+        f"Method calls on '{type(obj).__name__}' objects are not supported."
+    )
+
+
+def _eval_list_method(obj: list, method: str, args: list, ctx: _SimContext) -> Any:
+    """Handle list method calls."""
+    if method not in _LIST_METHODS:
+        raise UnsupportedConstructError(
+            f"List method '.{method}()' is not supported. "
+            f"Supported: {', '.join(sorted(_LIST_METHODS))}"
+        )
+
+    if method == "append":
+        obj.append(args[0])
+        return None
+    if method == "pop":
+        return obj.pop(args[0] if args else -1)
+    if method == "insert":
+        obj.insert(args[0], args[1])
+        return None
+    if method == "remove":
+        obj.remove(args[0])
+        return None
+    if method == "sort":
+        obj.sort()
+        return None
+    if method == "reverse":
+        obj.reverse()
+        return None
+    if method == "extend":
+        obj.extend(args[0])
+        return None
+    if method == "copy":
+        return obj.copy()
+    if method == "count":
+        return obj.count(args[0])
+    if method == "index":
+        return obj.index(args[0])
+    if method == "clear":
+        obj.clear()
+        return None
+
+
+def _eval_dict_method(obj: dict, method: str, args: list, ctx: _SimContext) -> Any:
+    """Handle dict method calls."""
+    if method not in _DICT_METHODS:
+        raise UnsupportedConstructError(
+            f"Dict method '.{method}()' is not supported. "
+            f"Supported: {', '.join(sorted(_DICT_METHODS))}"
+        )
+
+    if method == "get":
+        default = args[1] if len(args) > 1 else None
+        return obj.get(args[0], default)
+    if method == "keys":
+        return list(obj.keys())
+    if method == "values":
+        return list(obj.values())
+    if method == "items":
+        return list(obj.items())
+    if method == "update":
+        obj.update(args[0])
+        return None
+    if method == "pop":
+        default = args[1] if len(args) > 1 else None
+        return obj.pop(args[0], default)
+    if method == "setdefault":
+        default = args[1] if len(args) > 1 else None
+        return obj.setdefault(args[0], default)
+    if method == "copy":
+        return obj.copy()
+    if method == "clear":
+        obj.clear()
+        return None
+
+
+def _eval_str_method(obj: str, method: str, args: list) -> Any:
+    """Handle string method calls."""
+    if method not in _STR_METHODS:
+        raise UnsupportedConstructError(
+            f"String method '.{method}()' is not supported. "
+            f"Supported: {', '.join(sorted(_STR_METHODS))}"
+        )
+
+    if method == "split":
+        return obj.split(args[0] if args else None)
+    if method == "join":
+        return obj.join(args[0])
+    if method == "strip":
+        return obj.strip(args[0] if args else None)
+    if method == "lstrip":
+        return obj.lstrip(args[0] if args else None)
+    if method == "rstrip":
+        return obj.rstrip(args[0] if args else None)
+    if method == "upper":
+        return obj.upper()
+    if method == "lower":
+        return obj.lower()
+    if method == "replace":
+        return obj.replace(args[0], args[1])
+    if method == "startswith":
+        return obj.startswith(args[0])
+    if method == "endswith":
+        return obj.endswith(args[0])
+    if method == "find":
+        return obj.find(args[0])
+    if method == "count":
+        return obj.count(args[0])
+    if method == "format":
+        return obj.format(*args)
+    if method == "title":
+        return obj.title()
+    if method == "capitalize":
+        return obj.capitalize()
+    if method == "isdigit":
+        return obj.isdigit()
+    if method == "isalpha":
+        return obj.isalpha()
+    if method == "isalnum":
+        return obj.isalnum()
+    if method == "isupper":
+        return obj.isupper()
+    if method == "islower":
+        return obj.islower()
+
+
+def _eval_set_method(obj: set, method: str, args: list) -> Any:
+    """Handle set method calls."""
+    if method not in _SET_METHODS:
+        raise UnsupportedConstructError(
+            f"Set method '.{method}()' is not supported. "
+            f"Supported: {', '.join(sorted(_SET_METHODS))}"
+        )
+
+    if method == "add":
+        obj.add(args[0])
+        return None
+    if method == "remove":
+        obj.remove(args[0])
+        return None
+    if method == "discard":
+        obj.discard(args[0])
+        return None
+    if method == "pop":
+        return obj.pop()
+    if method == "clear":
+        obj.clear()
+        return None
+    if method == "union":
+        return obj.union(args[0])
+    if method == "intersection":
+        return obj.intersection(args[0])
+    if method == "difference":
+        return obj.difference(args[0])
+    if method == "copy":
+        return obj.copy()
+
+
+# ───────── OOP: class instantiation & instance methods ─────────
+
+def _instantiate_class(class_name: str, call_args: list[ast.expr],
+                       keywords: list[ast.keyword], ctx: _SimContext) -> _SimObject:
+    """Create an instance of a user-defined class and run __init__."""
+    class_node = ctx.classes[class_name]
+    instance = _SimObject(class_name)
+
+    # Find __init__ method
+    init_method = None
+    for item in class_node.body:
+        if isinstance(item, ast.FunctionDef) and item.name == "__init__":
+            init_method = item
+            break
+
+    if init_method is None:
+        # No __init__, return empty instance
+        return instance
+
+    # Prepare arguments: skip 'self' parameter
+    param_names = [a.arg for a in init_method.args.args]
+    if param_names and param_names[0] == "self":
+        param_names = param_names[1:]
+
+    arg_values = [_eval_expr(a, ctx) for a in call_args]
+
+    if len(param_names) != len(arg_values):
+        raise RuntimeSimulationError(
+            f"__init__ of '{class_name}' expects {len(param_names)} argument(s), "
+            f"got {len(arg_values)}."
+        )
+
+    # Save current variables and set up local scope for __init__
+    saved_vars = copy.deepcopy(ctx.variables)
+    ctx.variables["self"] = instance
+    for pname, pval in zip(param_names, arg_values):
+        ctx.variables[pname] = pval
+
+    try:
+        _exec_body(init_method.body, ctx)
+    except _ReturnSignal:
+        pass  # __init__ returning is fine
+
+    # Restore outer scope
+    ctx.variables = saved_vars
+    return instance
+
+
+def _call_instance_method(obj: _SimObject, method_name: str,
+                          args: list, ctx: _SimContext) -> Any:
+    """Call a method on a _SimObject instance."""
+    class_name = obj.class_name
+    if class_name not in ctx.classes:
+        raise RuntimeSimulationError(f"Class '{class_name}' is not defined.")
+
+    class_node = ctx.classes[class_name]
+    method_node = None
+    for item in class_node.body:
+        if isinstance(item, ast.FunctionDef) and item.name == method_name:
+            method_node = item
+            break
+
+    if method_node is None:
+        raise RuntimeSimulationError(
+            f"'{class_name}' object has no method '{method_name}'"
+        )
+
+    # Prepare parameters: skip 'self'
+    param_names = [a.arg for a in method_node.args.args]
+    if param_names and param_names[0] == "self":
+        param_names = param_names[1:]
+
+    if len(param_names) != len(args):
+        raise RuntimeSimulationError(
+            f"Method '{method_name}' expects {len(param_names)} argument(s), "
+            f"got {len(args)}."
+        )
+
+    # Save current variables, set up local scope
+    saved_vars = copy.deepcopy(ctx.variables)
+    ctx.variables["self"] = obj
+    for pname, pval in zip(param_names, args):
+        ctx.variables[pname] = pval
+
+    result = None
+    try:
+        _exec_body(method_node.body, ctx)
+    except _ReturnSignal as ret:
+        result = ret.value
+
+    # Restore outer scope
+    ctx.variables = saved_vars
+    return result
+
+
+# ───────── user-defined function calls ─────────
 
 def _call_user_function(name: str, call_args: list[ast.expr], ctx: _SimContext) -> Any:
     """Execute a user-defined function with simple variable scoping."""
@@ -544,6 +1160,11 @@ def _eval_compare(node: ast.Compare, ctx: _SimContext) -> bool:
 
 def _is_print_call(node: ast.Call) -> bool:
     return _expr_name(node.func) == "print"
+
+
+def _is_method_call(node: ast.Call) -> bool:
+    """Check if a call is a method call (obj.method())."""
+    return isinstance(node.func, ast.Attribute)
 
 
 def _expr_name(node: ast.expr) -> str:
