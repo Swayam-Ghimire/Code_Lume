@@ -33,6 +33,8 @@ from app.engine.explainer import explain_node
 
 MAX_LOOP_ITERATIONS = 200   # safety cap
 MAX_TOTAL_STEPS = 1000      # prevent runaway traces
+MAX_STRING_LENGTH = 1000    # characters — truncate long strings in snapshots
+MAX_COLLECTION_SIZE = 500   # items — cap lists/sets/dicts in snapshots
 
 # ────────────────────── OOP instance representation ──────────────────────
 
@@ -99,7 +101,7 @@ def simulate(source: str) -> list[dict]:
         ctx.steps.append({
             "line": 0,
             "code": "",
-            "variables": _safe_deepcopy(ctx.variables),
+            "variables": _make_json_safe(ctx.variables),
             "explanation": f"⚠️ Unsupported: {exc}",
             "output": None,
         })
@@ -107,7 +109,7 @@ def simulate(source: str) -> list[dict]:
         ctx.steps.append({
             "line": 0,
             "code": "",
-            "variables": _safe_deepcopy(ctx.variables),
+            "variables": _make_json_safe(ctx.variables),
             "explanation": f"❌ Runtime error: {exc}",
             "output": None,
         })
@@ -138,39 +140,91 @@ class _SimContext:
         self.steps.append({
             "line": lineno,
             "code": code.rstrip(),
-            "variables": _safe_deepcopy(self.variables),
+            "variables": _make_json_safe(self.variables),
             "explanation": explanation,
             "output": output,
         })
 
 
-# ────────────────────── safe deep copy ──────────────────────
+# ────────────────────── JSON-safe serialization ──────────────────────
 
 
-def _safe_deepcopy(variables: dict[str, Any]) -> dict[str, Any]:
-    """Deep copy variables, converting _SimObject instances to their repr."""
-    result = {}
-    for k, v in variables.items():
-        result[k] = _copy_value(v)
-    return result
+def _make_json_safe(value: Any) -> Any:
+    """
+    Recursively convert a value into a JSON-compatible form.
 
+    This is a pure function — it does NOT mutate its input.
+    Called on the variables dict before every snapshot to ensure
+    SQLAlchemy JSON columns and Pydantic responses can serialize it.
 
-def _copy_value(value: Any) -> Any:
-    """Recursively copy a value, converting _SimObject to a string repr."""
+    Rules:
+        - int, float, str, bool, None → returned as-is (with length guards)
+        - set   → sorted list (sort by str() for mixed types)
+        - tuple → list
+        - _SimObject → structured dict with __type, class, attrs
+        - dict  → recursively applied, keys coerced to str
+        - list  → recursively applied
+        - anything else → str(value)
+    """
+    # ── primitives ──
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+
+    if isinstance(value, str):
+        if len(value) > MAX_STRING_LENGTH:
+            return value[:MAX_STRING_LENGTH] + "...[truncated]"
+        return value
+
+    # ── _SimObject → structured dict ──
     if isinstance(value, _SimObject):
-        return repr(value)
-    if isinstance(value, dict):
-        return {_copy_value(dk): _copy_value(dv) for dk, dv in value.items()}
-    if isinstance(value, list):
-        return [_copy_value(item) for item in value]
-    if isinstance(value, tuple):
-        return tuple(_copy_value(item) for item in value)
+        return {
+            "__type": "object",
+            "class": value.class_name,
+            "attrs": {str(k): _make_json_safe(v) for k, v in value.attrs.items()},
+        }
+
+    # ── set → sorted list ──
     if isinstance(value, set):
-        return {_copy_value(item) for item in value}
-    try:
-        return copy.deepcopy(value)
-    except Exception:
-        return repr(value)
+        try:
+            items = sorted(value)
+        except TypeError:
+            items = sorted(value, key=str)
+        safe_items = [_make_json_safe(item) for item in items]
+        if len(safe_items) > MAX_COLLECTION_SIZE:
+            safe_items = safe_items[:MAX_COLLECTION_SIZE]
+            safe_items.append(f"...[{len(value) - MAX_COLLECTION_SIZE} more items]")
+        return safe_items
+
+    # ── tuple → list ──
+    if isinstance(value, tuple):
+        items = [_make_json_safe(item) for item in value]
+        if len(items) > MAX_COLLECTION_SIZE:
+            items = items[:MAX_COLLECTION_SIZE]
+            items.append(f"...[{len(value) - MAX_COLLECTION_SIZE} more items]")
+        return items
+
+    # ── list ──
+    if isinstance(value, list):
+        items = [_make_json_safe(item) for item in value]
+        if len(items) > MAX_COLLECTION_SIZE:
+            items = items[:MAX_COLLECTION_SIZE]
+            items.append(f"...[{len(value) - MAX_COLLECTION_SIZE} more items]")
+        return items
+
+    # ── dict ──
+    if isinstance(value, dict):
+        result = {}
+        count = 0
+        for dk, dv in value.items():
+            if count >= MAX_COLLECTION_SIZE:
+                result[f"...[{len(value) - MAX_COLLECTION_SIZE} more keys]"] = "..."
+                break
+            result[str(dk)] = _make_json_safe(dv)
+            count += 1
+        return result
+
+    # ── fallback — anything else ──
+    return str(value)
 
 
 # ────────────────────── execution helpers ──────────────────────
@@ -1105,6 +1159,21 @@ _CMPOP_MAP = {
 
 
 def _apply_binop(op: ast.operator, left: Any, right: Any) -> Any:
+    # Guard: cap string repetition to prevent memory bombs
+    if isinstance(op, ast.Mult):
+        if isinstance(left, str) and isinstance(right, int):
+            if right * len(left) > MAX_STRING_LENGTH:
+                raise RuntimeSimulationError(
+                    f"String repetition would produce {right * len(left)} characters, "
+                    f"exceeding the {MAX_STRING_LENGTH} character limit."
+                )
+        elif isinstance(right, str) and isinstance(left, int):
+            if left * len(right) > MAX_STRING_LENGTH:
+                raise RuntimeSimulationError(
+                    f"String repetition would produce {left * len(right)} characters, "
+                    f"exceeding the {MAX_STRING_LENGTH} character limit."
+                )
+
     func = _BINOP_MAP.get(type(op))
     if func is None:
         raise UnsupportedConstructError(f"Operator '{type(op).__name__}' is not supported.")

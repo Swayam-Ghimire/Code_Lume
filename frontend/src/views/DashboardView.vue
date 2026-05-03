@@ -9,6 +9,14 @@
           <option value="fibonacci">Fibonacci</option>
           <option value="factorial">Factorial Map</option>
         </select>
+        <button @click="toggleTheme" class="theme-btn">{{ theme === 'light' ? '🌙' : '☀️' }}</button>
+        <label class="ai-toggle" :class="{ active: aiEnabled }">
+          <input type="checkbox" v-model="aiEnabled" />
+          <span class="toggle-track">
+            <span class="toggle-thumb"></span>
+          </span>
+          <span class="toggle-label">AI Insights</span>
+        </label>
         <router-link to="/">Visualizer</router-link>
         <router-link to="/history">History</router-link>
         <button @click="logout" class="logout-btn">Logout</button>
@@ -80,6 +88,7 @@ const analyzing = ref(false)
 const syntaxError = ref(null)
 const editorRef = ref(null)
 const selectedExample = ref('')
+const aiEnabled = ref(false)
 
 const examples = {
   bubble: `def bubble_sort(arr):
@@ -111,6 +120,10 @@ print(factorial(5))`
 const loadExample = () => {
   if (selectedExample.value && examples[selectedExample.value]) {
     code.value = examples[selectedExample.value]
+    steps.value = []
+    complexity.value = ''
+    aiExplanation.value = ''
+    syntaxError.value = null
   }
 }
 
@@ -152,11 +165,18 @@ const analyze = async () => {
   steps.value = []
   complexity.value = ''
   aiExplanation.value = ''
+
+  // Clear editor markers before a new analysis
+  const monacoEditor = editorRef.value?.getEditor()
+  if (monacoEditor && typeof monaco !== 'undefined') {
+    monaco.editor.setModelMarkers(monacoEditor.getModel(), 'owner', [])
+  }
+  syntaxError.value = null
   
   try {
     const { data } = await api.post('/code/analyze', { 
       code: code.value,
-      ai_mode: true 
+      ai_mode: aiEnabled.value 
     })
     
     if (data.error) {
@@ -196,6 +216,20 @@ const logout = () => {
 }
 
 onMounted(() => {
+  // Check if we were redirected from the History page with a pending analysis
+  const pending = localStorage.getItem('pending_analysis')
+  if (pending) {
+    localStorage.removeItem('pending_analysis')
+    try {
+      const item = JSON.parse(pending)
+      code.value = item.code
+      steps.value = item.trace_json || []
+      complexity.value = item.complexity || ''
+      aiExplanation.value = ''
+    } catch (e) {
+      console.error('Failed to load pending analysis', e)
+    }
+  }
   debouncedValidate(code.value)
 })
 </script>
@@ -306,6 +340,51 @@ h2 {
   padding: 0.2rem 0.5rem;
   font-size: 1.2rem;
   border: 1px solid var(--border);
+}
+
+.ai-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.ai-toggle input {
+  display: none;
+}
+
+.toggle-track {
+  width: 36px;
+  height: 20px;
+  background: var(--border);
+  border-radius: 10px;
+  position: relative;
+  transition: background 0.2s;
+}
+
+.ai-toggle.active .toggle-track {
+  background: var(--primary);
+}
+
+.toggle-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  background: white;
+  border-radius: 50%;
+  transition: left 0.2s;
+}
+
+.ai-toggle.active .toggle-thumb {
+  left: 19px;
+}
+
+.toggle-label {
+  font-size: 0.85rem;
+  color: var(--text-muted);
 }
 
 .editor-wrapper {

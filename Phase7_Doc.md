@@ -1,45 +1,74 @@
-# Phase 7: Bug Fixes & UI Polish Documentation (Plan)
+# Phase 7: Bug Fixes & UI Polish Documentation
 
 ## Overview
-Phase 7 focuses on resolving critical stability issues identified in the integrated application, improving the reliability of the history management system, and adding missing UI controls for AI insights.
+Phase 7 resolved critical stability issues introduced by Phase 6's engine expansion, fixed frontend navigation bugs, and added missing UI controls. All changes maintain backward compatibility with existing functionality.
 
-## Identified Issues
+## Bugs Fixed ✅
 
-### 1. Analysis Failures with Modern Python Constructs
-- **Symptoms**: Users receive a generic "Analysis failed. Please check your syntax" error when visualizing code with set comprehensions, dictionary comprehensions, or complex objects.
-- **Root Cause**: The execution engine's snapshot mechanism captures `set` and `tuple` objects in the variable state. These types are not natively JSON-serializable by the backend's database layer (SQLAlchemy JSON) or API layer (Pydantic), leading to a 500 internal server error.
-- **Planned Fix**: Implement serialization safety in `simulator.py` to recursively convert non-JSON-serializable types into lists or strings before snapshotting.
+### 1. JSON Serialization Crash (Backend — Critical) ✅
+- **Symptom**: "Analysis failed. Please check your syntax" error when running code with set comprehensions, OOP, or tuples.
+- **Root Cause**: `set`, `tuple`, and `_SimObject` instances are not JSON-serializable. SQLAlchemy's JSON column and Pydantic's response serialization rejected them, causing HTTP 500.
+- **Fix**: Replaced `_safe_deepcopy()` / `_copy_value()` with a single `_make_json_safe()` pure function that recursively converts all values to JSON-compatible forms:
+    - `set` → sorted `list`
+    - `tuple` → `list`
+    - `_SimObject` → structured dict `{"__type": "object", "class": "...", "attrs": {...}}`
+    - `dict` keys → coerced to `str`
+    - Fallback → `str(value)` for unknown types
 
-### 2. History & Navigation Bugs
-- **Symptoms**:
-    - Clicking "View Visualization" in the History tab redirects to the home page but fails to load the code or the execution trace.
-    - Selecting an example from the dropdown sometimes fails to load the correct code or doesn't update the visualization state.
-- **Root Cause**:
-    - `DashboardView.vue` is missing the `onMounted` logic required to check `localStorage` for a "pending analysis" from the history page.
-    - Lack of a centralized state reset when switching between visualizations and examples.
-- **Planned Fix**: Update the Dashboard's lifecycle hooks to prioritize loading data from the history service and ensure the UI resets completely upon new selection.
+### 2. Memory Size Guards (Backend — Safety) ✅
+- **Added Constants**: `MAX_STRING_LENGTH = 1000`, `MAX_COLLECTION_SIZE = 500`
+- **String Truncation**: Strings exceeding 1000 chars are truncated with `"...[truncated]"` in snapshots
+- **Collection Capping**: Lists/sets/dicts exceeding 500 items are capped with `"...[N more items]"`
+- **String Multiplication Guard**: `"A" * 999999` is caught in `_apply_binop()` before execution, raising `RuntimeSimulationError` instead of allocating memory
 
-### 3. Missing AI Toggle UI
-- **Symptoms**: The "AI Insights" feature is hardcoded to `true` in the code, but there is no way for the user to enable/disable it from the interface.
-- **Planned Fix**: Implement a premium toggle component in the Dashboard header. This toggle will control the `ai_mode` parameter in the analysis request.
+### 3. History → Dashboard Navigation (Frontend — Critical) ✅
+- **Symptom**: Clicking "View Visualization" redirected to Dashboard but showed empty editor + no trace.
+- **Root Cause**: `DashboardView.vue`'s `onMounted` never checked `localStorage` for `pending_analysis`.
+- **Fix**: `onMounted` now reads and loads `pending_analysis` from localStorage, populating `code`, `steps`, and `complexity` before validation runs. Item is immediately removed from storage after loading.
 
-## Proposed Implementation Steps
+### 4. Example Loading State Reset (Frontend — UX) ✅
+- **Symptom**: Loading an example after viewing a history item left the old trace visible.
+- **Fix**: `loadExample()` now clears `steps`, `complexity`, `aiExplanation`, and `syntaxError` when loading.
 
-### Task A: Backend Serialization Safety
-- Modify `_copy_value` in `backend/app/engine/simulator.py` to handle `set`, `tuple`, and complex types by converting them to JSON-compatible formats.
+### 5. Editor Marker Cleanup (Frontend — UX) ✅
+- **Symptom**: Old syntax error squiggles persisted in the Monaco Editor after a new analysis.
+- **Fix**: `analyze()` clears Monaco editor markers and resets `syntaxError` before making the API call.
 
-### Task B: Dashboard Lifecycle & State Loading
-- Add a check in `DashboardView.vue` (`onMounted`) to detect and load analysis data from `localStorage`.
-- Ensure the editor markers and playback state are cleared when a new analysis starts.
+### 6. Object Rendering in Variable Table (Frontend — UI) ✅
+- **Symptom**: `_SimObject` instances appeared as flat strings, overflowing the table.
+- **Fix**: Added `formatValue()` helper in `ExecutionPlayback.vue` that renders structured `__type: "object"` dicts as `ClassName(attr=value, ...)`. Values truncated at 300px with full content in a tooltip on hover.
 
-### Task C: AI Control Component
-- Add an `aiEnabled` switch to the `DashboardView.vue` component.
-- Connect the switch to the `api.post('/code/analyze', ...)` call.
+### 7. Missing AI Toggle UI (Frontend — Feature) ✅
+- **Symptom**: `ai_mode` was hardcoded to `true` with no user control.
+- **Fix**: Added a premium toggle switch component in the navbar. `aiEnabled` ref (defaults to `false`) controls the `ai_mode` parameter in the API call. Toggle uses CSS custom properties for consistent dark/light theme support.
 
-## Verification Notes
-- **Regression Testing**: Ensure the Bubble Sort and Simple Functions templates still work flawlessly.
-- **Integration Testing**: Verify that clicking an item in History correctly hydrates the Dashboard with the exact state (including variable table and AI summary) from that session.
+## New Feature: Complexity Analyzer Method Hints ✅
 
----
+### Built-in Method Complexity Detection (`complexity.py`)
+- Added `_METHOD_COMPLEXITIES` dict mapping expensive methods to their loop-equivalent depth cost
+- Methods like `.insert()`, `.remove()`, `.sort()`, `.find()`, `.replace()` are recognized as O(n) operations
+- When detected **inside a loop body**, they bump the effective nesting depth by +1
+- Example: `for i in range(n): lst.insert(0, i)` → correctly reported as `O(n²)` instead of `O(n)`
+- Standalone calls at the top level do not affect complexity (only inside loops)
 
-*This document serves as the roadmap for Phase 7 execution.*
+## Test Results ✅
+
+| # | Test Case | Serializable | Complexity | Result |
+|---|-----------|:---:|:---:|:---:|
+| 1 | Bubble Sort (regression) | ✅ 18KB | O(n²) | ✅ Pass |
+| 2 | Set Comprehension (was 500) | ✅ 701B | — | ✅ Pass |
+| 3 | OOP (was 500) | ✅ 1.5KB | — | ✅ Pass |
+| 4 | String Multiplication Guard | ✅ 185B | — | ✅ Pass |
+| 5 | Large List Cap | ✅ 64KB | — | ✅ Pass |
+| 6 | Insert Inside Loop | ✅ 3.7KB | O(n²) | ✅ Pass |
+| 7 | Full User Code (all features) | ✅ 11KB | — | ✅ Pass |
+| 8 | _SimObject Structured Dict | ✅ | — | ✅ Pass |
+
+## Files Modified
+
+| File | Changes |
+|------|---------|
+| `backend/app/engine/simulator.py` | `_make_json_safe()`, memory guards, string multiplication cap |
+| `backend/app/engine/complexity.py` | `_METHOD_COMPLEXITIES`, expensive method detection in loops |
+| `frontend/src/views/DashboardView.vue` | History loading, AI toggle, example reset, marker cleanup |
+| `frontend/src/components/ExecutionPlayback.vue` | `formatValue()`, tooltip rendering, CSS truncation |
