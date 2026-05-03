@@ -39,6 +39,7 @@
           <MonacoEditor 
             v-model="code" 
             ref="editorRef"
+            :theme="theme"
             @change="debouncedValidate"
           />
           <div v-if="syntaxError" class="syntax-error">
@@ -89,6 +90,13 @@ const syntaxError = ref(null)
 const editorRef = ref(null)
 const selectedExample = ref('')
 const aiEnabled = ref(false)
+const theme = ref(localStorage.getItem('theme') || 'light')
+
+const toggleTheme = () => {
+  theme.value = theme.value === 'light' ? 'dark' : 'light'
+  localStorage.setItem('theme', theme.value)
+  document.documentElement.setAttribute('data-theme', theme.value)
+}
 
 const examples = {
   bubble: `def bubble_sort(arr):
