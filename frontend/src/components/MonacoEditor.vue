@@ -9,7 +9,8 @@ import * as monaco from 'monaco-editor'
 const props = defineProps({
   modelValue: { type: String, default: '' },
   language: { type: String, default: 'python' },
-  readOnly: { type: Boolean, default: false }
+  readOnly: { type: Boolean, default: false },
+  theme: { type: String, default: 'light' }
 })
 
 const emit = defineEmits(['update:modelValue', 'change'])
@@ -21,7 +22,7 @@ onMounted(() => {
   editor = monaco.editor.create(editorEl.value, {
     value: props.modelValue,
     language: props.language,
-    theme: 'vs-dark',
+    theme: props.theme === 'light' ? 'vs' : 'vs-dark',
     automaticLayout: true,
     fontSize: 14,
     fontFamily: 'JetBrains Mono, monospace',
@@ -52,6 +53,12 @@ watch(() => props.modelValue, (newVal) => {
 watch(() => props.readOnly, (newVal) => {
   if (editor) {
     editor.updateOptions({ readOnly: newVal })
+  }
+})
+
+watch(() => props.theme, (newVal) => {
+  if (editor) {
+    monaco.editor.setTheme(newVal === 'light' ? 'vs' : 'vs-dark')
   }
 })
 
