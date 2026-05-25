@@ -22,10 +22,13 @@ Unsupported constructs raise a graceful UnsupportedConstructError.
 from __future__ import annotations
 
 import ast
+import asyncio
 import copy
 import operator
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 from app.engine.explainer import explain_node
 
@@ -74,6 +77,7 @@ def simulate(source: str) -> list[dict]:
 
     Returns a list of step dicts:
         {
+            "type": "STEP",
             "line": int,
             "code": str,
             "variables": dict,
@@ -85,6 +89,7 @@ def simulate(source: str) -> list[dict]:
         tree = ast.parse(source)
     except SyntaxError as exc:
         return [{
+            "type": "STEP",
             "line": exc.lineno or 1,
             "code": "",
             "variables": {},
@@ -99,6 +104,7 @@ def simulate(source: str) -> list[dict]:
         _exec_body(tree.body, ctx)
     except UnsupportedConstructError as exc:
         ctx.steps.append({
+            "type": "STEP",
             "line": 0,
             "code": "",
             "variables": _make_json_safe(ctx.variables),
@@ -107,6 +113,7 @@ def simulate(source: str) -> list[dict]:
         })
     except RuntimeSimulationError as exc:
         ctx.steps.append({
+            "type": "STEP",
             "line": 0,
             "code": "",
             "variables": _make_json_safe(ctx.variables),
@@ -123,27 +130,57 @@ def simulate(source: str) -> list[dict]:
 class _SimContext:
     """Mutable simulation state."""
 
-    def __init__(self, source_lines: list[str]):
+    def __init__(
+        self,
+        source_lines: list[str],
+        *,
+        input_fn: Callable[[str], str] | None = None,
+        step_callback: Callable[[dict], None] | None = None,
+        resume_fn: Callable[[int], None] | None = None,
+        breakpoints: set[int] | None = None,
+        cancelled: threading.Event | None = None,
+    ):
         self.source_lines = source_lines
         self.variables: dict[str, Any] = {}
         self.functions: dict[str, ast.FunctionDef] = {}
         self.classes: dict[str, ast.ClassDef] = {}
         self.steps: list[dict] = []
         self.total_steps = 0
+        # Phase 8: callbacks for interactive execution
+        self.input_fn: Callable[[str], str] = input_fn or (lambda prompt: "")
+        self.step_callback: Callable[[dict], None] | None = step_callback
+        self.resume_fn: Callable[[int], None] = resume_fn or (lambda line: None)
+        self.breakpoints: set[int] = breakpoints or set()
+        self.cancelled: threading.Event = cancelled or threading.Event()
 
     def snapshot(self, node: ast.AST, explanation: str, output: str | None = None):
+        # Check for cancellation (WebSocket disconnected)
+        if self.cancelled.is_set():
+            raise RuntimeSimulationError("Execution cancelled.")
+
         self.total_steps += 1
         if self.total_steps > MAX_TOTAL_STEPS:
             raise RuntimeSimulationError("Execution exceeded maximum steps — possible infinite loop.")
         lineno = getattr(node, "lineno", 0)
         code = self.source_lines[lineno - 1] if 0 < lineno <= len(self.source_lines) else ""
-        self.steps.append({
+        step = {
+            "type": "STEP",
             "line": lineno,
             "code": code.rstrip(),
             "variables": _make_json_safe(self.variables),
             "explanation": explanation,
             "output": output,
-        })
+        }
+
+        # In streaming mode, push to callback instead of appending
+        if self.step_callback is not None:
+            self.step_callback(step)
+        else:
+            self.steps.append(step)
+
+        # Check for breakpoints
+        if lineno in self.breakpoints:
+            self.resume_fn(lineno)
 
 
 # ────────────────────── JSON-safe serialization ──────────────────────
@@ -184,34 +221,37 @@ def _make_json_safe(value: Any) -> Any:
         }
 
     # ── set → sorted list ──
+        return {
+            "__type": "object",
+            "class": value.class_name,
+            "attrs": {str(k): _make_json_safe(v) for k, v in value.attrs.items()},
+        }
+
     if isinstance(value, set):
         try:
             items = sorted(value)
         except TypeError:
             items = sorted(value, key=str)
-        safe_items = [_make_json_safe(item) for item in items]
-        if len(safe_items) > MAX_COLLECTION_SIZE:
-            safe_items = safe_items[:MAX_COLLECTION_SIZE]
-            safe_items.append(f"...[{len(value) - MAX_COLLECTION_SIZE} more items]")
-        return safe_items
+        safe = [_make_json_safe(i) for i in items]
+        if len(safe) > MAX_COLLECTION_SIZE:
+            safe = safe[:MAX_COLLECTION_SIZE]
+            safe.append(f"...[{len(value) - MAX_COLLECTION_SIZE} more items]")
+        return safe
 
-    # ── tuple → list ──
     if isinstance(value, tuple):
-        items = [_make_json_safe(item) for item in value]
+        items = [_make_json_safe(i) for i in value]
         if len(items) > MAX_COLLECTION_SIZE:
             items = items[:MAX_COLLECTION_SIZE]
             items.append(f"...[{len(value) - MAX_COLLECTION_SIZE} more items]")
         return items
 
-    # ── list ──
     if isinstance(value, list):
-        items = [_make_json_safe(item) for item in value]
+        items = [_make_json_safe(i) for i in value]
         if len(items) > MAX_COLLECTION_SIZE:
             items = items[:MAX_COLLECTION_SIZE]
             items.append(f"...[{len(value) - MAX_COLLECTION_SIZE} more items]")
         return items
 
-    # ── dict ──
     if isinstance(value, dict):
         result = {}
         count = 0
@@ -223,7 +263,6 @@ def _make_json_safe(value: Any) -> Any:
             count += 1
         return result
 
-    # ── fallback — anything else ──
     return str(value)
 
 
@@ -711,7 +750,8 @@ def _eval_call(node: ast.Call, ctx: _SimContext) -> Any:
         return type(args[0]).__name__
 
     if func_name == "input":
-        return ""  # Simulate empty input
+        prompt_arg = _eval_expr(node.args[0], ctx) if node.args else ""
+        return ctx.input_fn(str(prompt_arg))
 
     if func_name == "sorted":
         args = [_eval_expr(a, ctx) for a in node.args]
@@ -1248,3 +1288,147 @@ def _target_name(node: ast.AST) -> str:
     if isinstance(node, ast.Name):
         return node.id
     raise UnsupportedConstructError("Only simple variable names are supported as assignment targets.")
+
+
+# ────────────────────── streaming execution (Phase 8) ──────────────────────
+
+_executor = ThreadPoolExecutor(max_workers=10)
+
+
+def _simulate_with_callbacks(
+    source: str,
+    breakpoints: set[int],
+    sync_on_step: Callable[[dict], None],
+    sync_get_input: Callable[[str], str],
+    sync_wait_resume: Callable[[int], None],
+    cancelled: threading.Event,
+) -> None:
+    """
+    Synchronous worker — runs the AST walker in a thread.
+
+    Uses the three callback functions to communicate with the async layer:
+      - sync_on_step:     pushes each step dict
+      - sync_get_input:   blocks until the user provides input
+      - sync_wait_resume: blocks until the user resumes from a breakpoint
+    """
+    try:
+        tree = ast.parse(source)
+    except SyntaxError as exc:
+        sync_on_step({
+            "type": "STEP",
+            "line": exc.lineno or 1,
+            "code": "",
+            "variables": {},
+            "explanation": f"Syntax error: {exc.msg}",
+            "output": None,
+        })
+        return
+
+    source_lines = source.splitlines()
+    ctx = _SimContext(
+        source_lines,
+        input_fn=sync_get_input,
+        step_callback=sync_on_step,
+        resume_fn=sync_wait_resume,
+        breakpoints=breakpoints,
+        cancelled=cancelled,
+    )
+
+    try:
+        _exec_body(tree.body, ctx)
+    except UnsupportedConstructError as exc:
+        sync_on_step({
+            "type": "STEP",
+            "line": 0,
+            "code": "",
+            "variables": _make_json_safe(ctx.variables),
+            "explanation": f"⚠️ Unsupported: {exc}",
+            "output": None,
+        })
+    except RuntimeSimulationError as exc:
+        sync_on_step({
+            "type": "STEP",
+            "line": 0,
+            "code": "",
+            "variables": _make_json_safe(ctx.variables),
+            "explanation": f"❌ Runtime error: {exc}",
+            "output": None,
+        })
+
+
+async def simulate_stream(
+    source: str,
+    breakpoints: set[int],
+    on_step: Callable[[dict], Awaitable[None]],
+    get_input: Callable[[str], Awaitable[str]],
+    wait_resume: Callable[[int], Awaitable[None]],
+) -> None:
+    """
+    Async bridge — runs the synchronous AST walker in a thread pool.
+
+    Args:
+        source:      Python source code to simulate.
+        breakpoints: Set of line numbers where execution should pause.
+        on_step:     Async callback invoked for each execution step.
+        get_input:   Async callback that returns a string when the user provides input.
+        wait_resume: Async callback that resolves when the user resumes from a breakpoint.
+    """
+    loop = asyncio.get_event_loop()
+    steps_ready: asyncio.Queue[dict | None] = asyncio.Queue()
+    cancelled = threading.Event()
+
+    # Thread-safe wrappers — called from the synchronous worker thread
+    _TIMEOUT = 300  # 5 minutes
+
+    def sync_on_step(step: dict) -> None:
+        asyncio.run_coroutine_threadsafe(steps_ready.put(step), loop).result(timeout=_TIMEOUT)
+
+    def sync_get_input(prompt: str) -> str:
+        # Push INPUT_REQUIRED to the async queue
+        asyncio.run_coroutine_threadsafe(
+            steps_ready.put({"type": "INPUT_REQUIRED", "prompt": prompt}),
+            loop,
+        ).result(timeout=_TIMEOUT)
+        # Block until the async side pushes the user's response
+        future = asyncio.run_coroutine_threadsafe(get_input(prompt), loop)
+        return future.result(timeout=_TIMEOUT)
+
+    def sync_wait_resume(line: int) -> None:
+        # Push BREAKPOINT_HIT to the async queue
+        asyncio.run_coroutine_threadsafe(
+            steps_ready.put({"type": "BREAKPOINT_HIT", "line": line}),
+            loop,
+        ).result(timeout=_TIMEOUT)
+        # Block until the async side resumes
+        future = asyncio.run_coroutine_threadsafe(wait_resume(line), loop)
+        future.result(timeout=_TIMEOUT)
+
+    sentinel = object()
+
+    def run_simulation() -> None:
+        try:
+            _simulate_with_callbacks(
+                source, breakpoints,
+                sync_on_step, sync_get_input, sync_wait_resume,
+                cancelled,
+            )
+        except Exception as exc:
+            sync_on_step({"type": "ERROR", "message": str(exc)})
+        finally:
+            asyncio.run_coroutine_threadsafe(steps_ready.put(sentinel), loop)
+
+    _executor.submit(run_simulation)
+
+    try:
+        while True:
+            item = await steps_ready.get()
+            if item is sentinel:
+                break
+            # INPUT_REQUIRED and BREAKPOINT_HIT are already forwarded to
+            # the WebSocket handler via the sync_get_input / sync_wait_resume
+            # callbacks. We only need to forward regular STEP items here.
+            if isinstance(item, dict) and item.get("type") == "STEP":
+                await on_step(item)
+    except Exception:
+        cancelled.set()
+        raise

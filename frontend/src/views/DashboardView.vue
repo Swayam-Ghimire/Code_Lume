@@ -8,7 +8,9 @@
           <option value="bubble">Bubble Sort</option>
           <option value="fibonacci">Fibonacci</option>
           <option value="factorial">Factorial Map</option>
+          <option value="inputDemo">Input Demo</option>
         </select>
+        <span class="connection-dot" :class="connectionDotClass" :title="connectionState"></span>
         <button @click="toggleTheme" class="theme-btn">{{ theme === 'light' ? '🌙' : '☀️' }}</button>
         <label class="ai-toggle" :class="{ active: aiEnabled }">
           <input type="checkbox" v-model="aiEnabled" />
@@ -46,11 +48,33 @@
             Line {{ syntaxError.line }}: {{ syntaxError.error }}
           </div>
         </div>
+
+        <!-- Breakpoints bar — hidden by default, backend support kept intact -->
+        <div class="breakpoints-bar" v-show="false">
+          <span class="bp-label">Breakpoints:</span>
+          <input
+            v-model="breakpointInput"
+            type="text"
+            placeholder="e.g. 3, 7, 12"
+            class="bp-input"
+          />
+        </div>
       </div>
 
       <div class="right-panel">
         <div class="panel-header">
           <h2>Execution Visualizer</h2>
+        </div>
+
+        <!-- Breakpoint paused banner -->
+        <div v-if="pausedAtLine !== null" class="breakpoint-banner">
+          <span>⏸ Paused at line {{ pausedAtLine }}</span>
+          <button @click="resume" class="resume-btn">Resume ▶</button>
+        </div>
+
+        <!-- WebSocket error banner -->
+        <div v-if="wsError" class="ws-error-banner">
+          ❌ {{ wsError }}
         </div>
         
         <div v-if="steps.length > 0">
@@ -69,34 +93,71 @@
         </div>
       </div>
     </main>
+
+    <!-- Input modal for input() calls -->
+    <InputModal
+      v-if="inputPrompt !== null"
+      :prompt="inputPrompt"
+      @submit="submitInput"
+    />
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '@/api'
 import MonacoEditor from '@/components/MonacoEditor.vue'
 import ExecutionPlayback from '@/components/ExecutionPlayback.vue'
+import InputModal from '@/components/InputModal.vue'
+import { useWebSocketAnalyzer } from '@/composables/useWebSocketAnalyzer'
 import * as monaco from 'monaco-editor'
 
 const router = useRouter()
+
+// ── WebSocket composable — provides steps, complexity, analyzing, etc. ──
+const {
+  steps, complexity, analyzing, connectionState,
+  inputPrompt, pausedAtLine, error: wsError,
+  startAnalysis, submitInput, resume, disconnect, loadSnapshot
+} = useWebSocketAnalyzer()
+
+// ── local-only refs (NOT provided by composable) ──
 const code = ref("a = 5\nb = 10\nc = a + b\nprint(c)\n\nfor i in range(3):\n  print(f'Loop {i}')")
-const steps = ref([])
-const complexity = ref('')
 const aiExplanation = ref('')
-const analyzing = ref(false)
 const syntaxError = ref(null)
 const editorRef = ref(null)
 const selectedExample = ref('')
 const aiEnabled = ref(false)
 const theme = ref(localStorage.getItem('theme') || 'light')
+const breakpointInput = ref('')
 
 const toggleTheme = () => {
   theme.value = theme.value === 'light' ? 'dark' : 'light'
   localStorage.setItem('theme', theme.value)
   document.documentElement.setAttribute('data-theme', theme.value)
 }
+
+// Derive breakpoint set from the comma-separated input
+const editorBreakpoints = computed(() => {
+  return new Set(
+    breakpointInput.value
+      .split(',')
+      .map(s => parseInt(s.trim()))
+      .filter(n => !isNaN(n) && n > 0)
+  )
+})
+
+// Connection status dot color
+const connectionDotClass = computed(() => {
+  switch (connectionState.value) {
+    case 'running': return 'dot-green'
+    case 'paused_input':
+    case 'paused_breakpoint': return 'dot-yellow'
+    case 'error': return 'dot-red'
+    default: return 'dot-gray'
+  }
+})
 
 const examples = {
   bubble: `def bubble_sort(arr):
@@ -122,16 +183,20 @@ print(fib(5))`,
         return 1
     return n * factorial(n-1)
 
-print(factorial(5))`
+print(factorial(5))`,
+  inputDemo: `name = input("What is your name? ")
+age = input("How old are you? ")
+print(f"Hello {name}, you are {age} years old!")`
 }
 
 const loadExample = () => {
   if (selectedExample.value && examples[selectedExample.value]) {
     code.value = examples[selectedExample.value]
-    steps.value = []
-    complexity.value = ''
+    // Reset trace state so stale results from previous run are not shown
     aiExplanation.value = ''
     syntaxError.value = null
+    breakpointInput.value = ''
+    selectedExample.value = ''  // reset dropdown to placeholder
   }
 }
 
@@ -169,36 +234,19 @@ const debouncedValidate = (val) => {
 }
 
 const analyze = async () => {
-  analyzing.value = true
-  steps.value = []
-  complexity.value = ''
+  // Clear previous state
   aiExplanation.value = ''
-
-  // Clear editor markers before a new analysis
+  syntaxError.value = null
   const monacoEditor = editorRef.value?.getEditor()
   if (monacoEditor && typeof monaco !== 'undefined') {
     monaco.editor.setModelMarkers(monacoEditor.getModel(), 'owner', [])
   }
-  syntaxError.value = null
-  
-  try {
-    const { data } = await api.post('/code/analyze', { 
-      code: code.value,
-      ai_mode: aiEnabled.value 
-    })
-    
-    if (data.error) {
-      alert(data.error)
-    } else {
-      steps.value = data.steps
-      complexity.value = data.complexity
-      aiExplanation.value = data.ai_explanation
-    }
-  } catch (err) {
-    alert('Analysis failed. Please check your syntax.')
-  } finally {
-    analyzing.value = false
-  }
+
+  // Parse breakpoint input
+  const bp = Array.from(editorBreakpoints.value)
+
+  // Run via WebSocket — steps stream in real-time
+  await startAnalysis(code.value, bp)
 }
 
 const handleStepChange = (idx) => {
@@ -206,7 +254,6 @@ const handleStepChange = (idx) => {
   if (step && editorRef.value) {
     const monacoEditor = editorRef.value.getEditor()
     if (monacoEditor) {
-      // Highlight current line (simplified)
       monacoEditor.revealLineInCenter(step.line)
       monacoEditor.setSelection({
         startLineNumber: step.line,
@@ -219,6 +266,7 @@ const handleStepChange = (idx) => {
 }
 
 const logout = () => {
+  disconnect()
   localStorage.removeItem('token')
   router.push({ name: 'login' })
 }
@@ -230,15 +278,17 @@ onMounted(() => {
     localStorage.removeItem('pending_analysis')
     try {
       const item = JSON.parse(pending)
-      code.value = item.code
-      steps.value = item.trace_json || []
-      complexity.value = item.complexity || ''
-      aiExplanation.value = ''
+      code.value = item.code ?? code.value
+      loadSnapshot(item.trace_json || [], item.complexity || '')
     } catch (e) {
       console.error('Failed to load pending analysis', e)
     }
   }
   debouncedValidate(code.value)
+})
+
+onBeforeUnmount(() => {
+  disconnect()
 })
 </script>
 
@@ -285,6 +335,19 @@ onMounted(() => {
   color: var(--text-muted);
   font-size: 0.9rem;
 }
+
+/* ── Connection indicator ── */
+.connection-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+  transition: background 0.3s;
+}
+.dot-gray   { background: #6b7280; }
+.dot-green  { background: #22c55e; box-shadow: 0 0 6px #22c55e; }
+.dot-yellow { background: #eab308; box-shadow: 0 0 6px #eab308; }
+.dot-red    { background: #ef4444; box-shadow: 0 0 6px #ef4444; }
 
 .main-content {
   flex: 1;
@@ -411,6 +474,82 @@ h2 {
   background: rgba(239, 68, 68, 0.1);
   border-top: 2px solid var(--error);
   padding: 0.75rem;
+  color: var(--error);
+  font-size: 0.85rem;
+}
+
+/* ── Breakpoints bar ── */
+.breakpoints-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.bp-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.bp-input {
+  flex: 1;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  padding: 0.35rem 0.6rem;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.85rem;
+  outline: none;
+}
+
+.bp-input:focus {
+  border-color: var(--primary);
+}
+
+/* ── Breakpoint banner ── */
+.breakpoint-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius);
+  padding: 0.6rem 1rem;
+  margin-bottom: 1rem;
+  color: var(--warning);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.resume-btn {
+  background: var(--warning);
+  color: white;
+  border: none;
+  padding: 0.3rem 0.8rem;
+  border-radius: var(--radius);
+  font-weight: 600;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.resume-btn:hover {
+  filter: brightness(1.1);
+}
+
+/* ── Error banner ── */
+.ws-error-banner {
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid var(--error);
+  border-radius: var(--radius);
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
   color: var(--error);
   font-size: 0.85rem;
 }
