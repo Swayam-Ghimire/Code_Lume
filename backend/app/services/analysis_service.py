@@ -44,6 +44,24 @@ async def perform_analysis(db: Session, user_id: int, code: str, ai_mode: bool) 
             error=f"Syntax error at line {val.line}: {val.error}"
         )
 
+    # If the code contains interactive input() calls, we cannot run the
+    # non-interactive HTTP analysis because it has no way to supply values.
+    # Instruct the user to use the WebSocket-based Visualize flow instead.
+    try:
+        tree = ast.parse(code)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "input":
+                return AnalyzeResult(
+                    complexity="O(?)",
+                    steps=[],
+                    error=("Code uses input() which requires interactive input. "
+                           "Use the Visualize (WebSocket) flow to run this code and provide inputs.")
+                )
+    except Exception:
+        # Fallback: if parsing here fails for any unexpected reason, continue
+        # — syntax was already validated above.
+        pass
+
     # 2. Simulate Execution
     trace = simulate(code)
 
