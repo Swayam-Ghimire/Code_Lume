@@ -221,11 +221,6 @@ def _make_json_safe(value: Any) -> Any:
         }
 
     # ── set → sorted list ──
-        return {
-            "__type": "object",
-            "class": value.class_name,
-            "attrs": {str(k): _make_json_safe(v) for k, v in value.attrs.items()},
-        }
 
     if isinstance(value, set):
         try:
@@ -1140,8 +1135,22 @@ def _call_instance_method(obj: _SimObject, method_name: str,
     except _ReturnSignal as ret:
         result = ret.value
 
+    # Capture the mutated self attrs before restoring scope.
+    mutated_self = ctx.variables.get("self")
+    mutated_attrs = mutated_self.attrs if isinstance(mutated_self, _SimObject) else None
+
     # Restore outer scope
     ctx.variables = saved_vars
+
+    # Sync mutations made to `self` back into the restored scope.
+    # saved_vars is a deep copy, so we must find the _SimObject copies
+    # that correspond to `obj` (by class name match) and update their attrs.
+    if mutated_attrs is not None:
+        obj.attrs = mutated_attrs
+        for var_name, var_val in ctx.variables.items():
+            if isinstance(var_val, _SimObject) and var_val.class_name == obj.class_name:
+                var_val.attrs = mutated_attrs
+
     return result
 
 
@@ -1384,22 +1393,14 @@ async def simulate_stream(
         asyncio.run_coroutine_threadsafe(steps_ready.put(step), loop).result(timeout=_TIMEOUT)
 
     def sync_get_input(prompt: str) -> str:
-        # Push INPUT_REQUIRED to the async queue
-        asyncio.run_coroutine_threadsafe(
-            steps_ready.put({"type": "INPUT_REQUIRED", "prompt": prompt}),
-            loop,
-        ).result(timeout=_TIMEOUT)
-        # Block until the async side pushes the user's response
+        # The ws.py get_input callback sends INPUT_REQUIRED to the client
+        # and waits for INPUT_RESPONSE — no queue push needed here.
         future = asyncio.run_coroutine_threadsafe(get_input(prompt), loop)
         return future.result(timeout=_TIMEOUT)
 
     def sync_wait_resume(line: int) -> None:
-        # Push BREAKPOINT_HIT to the async queue
-        asyncio.run_coroutine_threadsafe(
-            steps_ready.put({"type": "BREAKPOINT_HIT", "line": line}),
-            loop,
-        ).result(timeout=_TIMEOUT)
-        # Block until the async side resumes
+        # The ws.py wait_resume callback sends BREAKPOINT_HIT to the client
+        # and waits for RESUME — no queue push needed here.
         future = asyncio.run_coroutine_threadsafe(wait_resume(line), loop)
         future.result(timeout=_TIMEOUT)
 
