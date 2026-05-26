@@ -1,48 +1,71 @@
-"""Code execution API routes (validate, analyze, history)."""
+"""Code execution API routes - language-agnostic."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.schemas.code import CodeInput, ValidationResult, AnalyzeInput, AnalyzeResult
+from app.schemas.code import AnalyzeInput, AnalyzeResult, CodeInput, ValidationResult
 from app.schemas.analysis import AnalysisOut
 from app.models.user import User
 from app.api.deps import get_current_user
 from app.services import analysis_service
 from app.repositories import analysis_repo
+from app.languages.registry import is_supported, list_languages
 
 router = APIRouter(prefix="/code", tags=["Code Analysis"])
+
+
+@router.get("/languages", response_model=list[dict])
+def get_languages():
+    """
+    Return all registered language adapters.
+    Used by the frontend to populate the language selector dropdown.
+    This endpoint is public - no authentication required.
+    """
+    return list_languages()
 
 
 @router.post("/validate", response_model=ValidationResult)
 def validate_code(payload: CodeInput):
     """
-    Live syntax validation endpoint.
-    Used by the Monaco Editor to show squiggle lines while typing. Does not execute code.
+    Live syntax validation. Called on every keystroke (debounced 500ms).
+    Does not execute code. Fast path - no DB, no auth.
     """
-    return analysis_service.validate_syntax(payload.code)
+    if not is_supported(payload.language):
+        return ValidationResult(
+            valid=False,
+            error=f"Unsupported language: '{payload.language}'",
+        )
+    return analysis_service.validate_syntax(payload.code, payload.language)
 
 
 @router.post("/analyze", response_model=AnalyzeResult)
 async def analyze_code(
     payload: AnalyzeInput,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
     """
-    Main code analysis endpoint.
-    Simulates step-by-step execution, calculates Big-O, and stores the history in the DB.
+    Full code analysis. Simulates execution, estimates complexity, persists result.
     """
-    result = await analysis_service.perform_analysis(db, current_user.id, payload.code, payload.ai_mode)
+    if not is_supported(payload.language):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                f"Unsupported language: '{payload.language}'. "
+                f"Supported: {[l['id'] for l in list_languages()]}"
+            ),
+        )
+    result = await analysis_service.perform_analysis(
+        db, current_user.id, payload.code, payload.language, payload.ai_mode
+    )
     return result
 
 
 @router.get("/analyses", response_model=list[AnalysisOut])
 def get_user_analyses(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
-    """
-    Return the authenticated user's code execution history.
-    """
+    """Return the authenticated user's full analysis history."""
     return analysis_repo.get_analyses_by_user(db, current_user.id)

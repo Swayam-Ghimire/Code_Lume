@@ -30,17 +30,21 @@ export function useWebSocketAnalyzer() {
   let ws = null
   let inputResolve = null   // resolve function for the pending input promise
   let resumeResolve = null  // resolve function for the pending breakpoint resume
+  let sessionEnded = false
 
   // ── public methods ──
 
   /**
    * Start a new execution session over WebSocket.
-   * @param {string} code       — Python source code to execute
-   * @param {number[]} breakpoints — Line numbers to pause at
+  * @param {string} code       - Source code to execute
+  * @param {number[]} breakpoints - Line numbers to pause at
+  * @param {string} language   - Language identifier (e.g. 'python')
    */
-  async function startAnalysis(code, breakpoints = []) {
+  async function startAnalysis(code, breakpoints = [], language = 'python') {
     // Clean up any previous connection
     disconnect()
+
+    sessionEnded = false
 
     // Reset state
     steps.value = []
@@ -60,20 +64,24 @@ export function useWebSocketAnalyzer() {
     }
 
     return new Promise((resolve) => {
-      ws = new WebSocket(`${WS_BASE}/ws/analyze`)
+      const socket = new WebSocket(`${WS_BASE}/ws/analyze`)
+      ws = socket
 
-      ws.onopen = () => {
+      socket.onopen = () => {
+        if (ws !== socket) return
         connectionState.value = 'running'
         // Send START message with JWT and code
-        ws.send(JSON.stringify({
+        socket.send(JSON.stringify({
           type: 'START',
           token,
           code,
           breakpoints,
+          language,
         }))
       }
 
-      ws.onmessage = (event) => {
+      socket.onmessage = (event) => {
+        if (ws !== socket) return
         let msg
         try {
           msg = JSON.parse(event.data)
@@ -101,6 +109,7 @@ export function useWebSocketAnalyzer() {
             complexity.value = msg.complexity || ''
             connectionState.value = 'done'
             analyzing.value = false
+            sessionEnded = true
             resolve()
             break
 
@@ -112,20 +121,24 @@ export function useWebSocketAnalyzer() {
             error.value = msg.message || 'Unknown error'
             connectionState.value = 'error'
             analyzing.value = false
+            sessionEnded = true
             resolve()
             break
         }
       }
 
-      ws.onerror = () => {
+      socket.onerror = () => {
+        if (ws !== socket) return
         error.value = 'WebSocket connection failed'
         connectionState.value = 'error'
         analyzing.value = false
+        sessionEnded = true
         resolve()
       }
 
-      ws.onclose = () => {
-        if (connectionState.value === 'running' || connectionState.value === 'connecting') {
+      socket.onclose = () => {
+        if (ws !== socket) return
+        if (!sessionEnded && (connectionState.value === 'running' || connectionState.value === 'connecting')) {
           error.value = 'Connection closed unexpectedly'
           connectionState.value = 'error'
           analyzing.value = false
@@ -171,6 +184,7 @@ export function useWebSocketAnalyzer() {
       ws = null
     }
     analyzing.value = false
+    sessionEnded = true
   }
 
   /**

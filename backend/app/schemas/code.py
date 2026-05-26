@@ -1,14 +1,19 @@
-"""Code-related Pydantic schemas (validate / analyze requests & responses)."""
+"""Code-related Pydantic schemas."""
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class CodeInput(BaseModel):
     code: str
+    language: str = Field(
+        default="python",
+        description="Language identifier, e.g. 'python', 'java'",
+    )
 
 
 class AnalyzeInput(BaseModel):
     code: str
+    language: str = Field(default="python")
     ai_mode: bool = False
 
 

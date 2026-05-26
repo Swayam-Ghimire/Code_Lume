@@ -3,7 +3,26 @@
     <nav class="navbar">
       <div class="nav-brand">CodeLume</div>
       <div class="nav-links">
-        <select v-model="selectedExample" @change="loadExample" class="example-select">
+        <select
+          v-model="selectedLanguage"
+          @change="onLanguageChange"
+          class="language-select"
+          :disabled="analyzing"
+        >
+          <option
+            v-for="lang in availableLanguages"
+            :key="lang.id"
+            :value="lang.id"
+          >
+            {{ lang.name }}
+          </option>
+        </select>
+        <select
+          v-if="selectedLanguage === 'python'"
+          v-model="selectedExample"
+          @change="loadExample"
+          class="example-select"
+        >
           <option value="">Load Example...</option>
           <option value="bubble">Bubble Sort</option>
           <option value="fibonacci">Fibonacci</option>
@@ -84,12 +103,12 @@
         <div v-else class="empty-visualizer">
           <div class="placeholder-icon">⚡</div>
           <h3>Ready to Visualize</h3>
-          <p>Write some Python code and click the Visualize button to see it in action.</p>
+          <p>Write some code and click the Visualize button to see it in action.</p>
         </div>
 
-        <div v-if="aiExplanation" class="ai-box">
+        <div v-if="aiEnabled" class="ai-box">
           <div class="ai-header">AI Insights</div>
-          <div class="ai-body">{{ aiExplanation }}</div>
+          <div class="ai-body">{{ aiExplanation || 'AI insights will appear here once integrated.' }}</div>
         </div>
       </div>
     </main>
@@ -123,7 +142,7 @@ const {
 } = useWebSocketAnalyzer()
 
 // ── local-only refs (NOT provided by composable) ──
-const code = ref("a = 5\nb = 10\nc = a + b\nprint(c)\n\nfor i in range(3):\n  print(f'Loop {i}')")
+const code = ref('')
 const aiExplanation = ref('')
 const syntaxError = ref(null)
 const editorRef = ref(null)
@@ -131,6 +150,8 @@ const selectedExample = ref('')
 const aiEnabled = ref(false)
 const theme = ref(localStorage.getItem('theme') || 'light')
 const breakpointInput = ref('')
+const availableLanguages = ref([])
+const selectedLanguage = ref('python')
 
 const toggleTheme = () => {
   theme.value = theme.value === 'light' ? 'dark' : 'light'
@@ -189,6 +210,53 @@ age = input("How old are you? ")
 print(f"Hello {name}, you are {age} years old!")`
 }
 
+const loadLanguages = async () => {
+  try {
+    const { data } = await api.get('/code/languages')
+    availableLanguages.value = data
+    if (!availableLanguages.value.find(l => l.id === selectedLanguage.value)) {
+      selectedLanguage.value = availableLanguages.value[0]?.id || 'python'
+    }
+    updateEditorLanguage(selectedLanguage.value)
+  } catch (err) {
+    console.error('Failed to load languages', err)
+    availableLanguages.value = [{ id: 'python', name: 'Python 3', monaco_language: 'python' }]
+    updateEditorLanguage(selectedLanguage.value)
+  }
+}
+
+const updateEditorLanguage = (langId) => {
+  const monacoEditor = editorRef.value?.getEditor()
+  if (monacoEditor && monaco) {
+    const model = monacoEditor.getModel()
+    const langMeta = availableLanguages.value.find(l => l.id === langId)
+    const monacoLang = langMeta?.monaco_language || langId
+    if (model) {
+      monaco.editor.setModelLanguage(model, monacoLang)
+    }
+  }
+}
+
+const onLanguageChange = () => {
+  updateEditorLanguage(selectedLanguage.value)
+  steps.value = []
+  complexity.value = ''
+  aiExplanation.value = ''
+  syntaxError.value = null
+  selectedExample.value = ''
+
+  const monacoEditor = editorRef.value?.getEditor()
+  if (monacoEditor && typeof monaco !== 'undefined') {
+    monaco.editor.setModelMarkers(monacoEditor.getModel(), 'owner', [])
+  }
+
+  const lang = availableLanguages.value.find(l => l.id === selectedLanguage.value)
+  if (lang?.default_code) {
+    code.value = lang.default_code
+  }
+  debouncedValidate(code.value)
+}
+
 const loadExample = () => {
   if (selectedExample.value && examples[selectedExample.value]) {
     code.value = examples[selectedExample.value]
@@ -206,7 +274,10 @@ const debouncedValidate = (val) => {
   clearTimeout(validateTimeout)
   validateTimeout = setTimeout(async () => {
     try {
-      const { data } = await api.post('/code/validate', { code: val })
+      const { data } = await api.post('/code/validate', {
+        code: val,
+        language: selectedLanguage.value,
+      })
       const monacoEditor = editorRef.value?.getEditor()
       if (!data.valid) {
         syntaxError.value = data
@@ -246,7 +317,7 @@ const analyze = async () => {
   const bp = Array.from(editorBreakpoints.value)
 
   // Run via WebSocket — steps stream in real-time
-  await startAnalysis(code.value, bp)
+  await startAnalysis(code.value, bp, selectedLanguage.value)
 }
 
 const handleStepChange = (idx) => {
@@ -271,19 +342,34 @@ const logout = () => {
   router.push({ name: 'login' })
 }
 
-onMounted(() => {
-  // Check if we were redirected from the History page with a pending analysis
-  const pending = localStorage.getItem('pending_analysis')
-  if (pending) {
+onMounted(async () => {
+  const pendingRaw = localStorage.getItem('pending_analysis')
+  let pendingItem = null
+  if (pendingRaw) {
     localStorage.removeItem('pending_analysis')
     try {
-      const item = JSON.parse(pending)
-      code.value = item.code ?? code.value
-      loadSnapshot(item.trace_json || [], item.complexity || '')
+      pendingItem = JSON.parse(pendingRaw)
     } catch (e) {
       console.error('Failed to load pending analysis', e)
     }
   }
+
+  await loadLanguages()
+
+  if (pendingItem) {
+    if (pendingItem.language) {
+      selectedLanguage.value = pendingItem.language
+      updateEditorLanguage(selectedLanguage.value)
+    }
+    code.value = pendingItem.code ?? code.value
+    loadSnapshot(pendingItem.trace_json || [], pendingItem.complexity || '')
+  } else {
+    const lang = availableLanguages.value.find(l => l.id === selectedLanguage.value)
+    if (lang?.default_code) {
+      code.value = lang.default_code
+    }
+  }
+
   debouncedValidate(code.value)
 })
 
@@ -404,6 +490,22 @@ h2 {
   border-radius: var(--radius);
   padding: 0.4rem;
   outline: none;
+}
+
+.language-select {
+  background: var(--bg-soft);
+  color: var(--primary);
+  border: 1px solid var(--primary);
+  border-radius: var(--radius);
+  padding: 0.4rem 0.8rem;
+  outline: none;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.language-select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .theme-btn {
