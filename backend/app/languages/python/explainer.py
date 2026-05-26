@@ -48,6 +48,7 @@ def explain_node(node: ast.AST, variables: dict[str, Any], **ctx) -> str:
 
 # ────────────────────────── helpers ──────────────────────────
 
+
 def _expr_to_str(node: ast.expr) -> str:
     """Best-effort conversion of an AST expression node to source text."""
     try:
@@ -57,6 +58,7 @@ def _expr_to_str(node: ast.expr) -> str:
 
 
 # ────────────────────────── assignments ──────────────────────────
+
 
 def _explain_assign(node: ast.Assign, variables: dict) -> str:
     targets = ", ".join(_expr_to_str(t) for t in node.targets)
@@ -100,6 +102,7 @@ def _explain_attr_assign(obj_name: str, attr_name: str, value_src: str, variable
 
 
 # ────────────────────────── function / method calls ──────────────────────────
+
 
 def _explain_call(node: ast.Call, variables: dict) -> str:
     func_name = _expr_to_str(node.func)
@@ -153,6 +156,7 @@ def _explain_mutating_method(var_name: str, method: str, args: str, obj_val: Any
 
 # ────────────────────────── loops ──────────────────────────
 
+
 def _explain_for(node: ast.For, variables: dict, **ctx) -> str:
     target = _expr_to_str(node.target)
     iter_src = _expr_to_str(node.iter)
@@ -173,6 +177,7 @@ def _explain_while(node: ast.While, variables: dict, **ctx) -> str:
 
 # ────────────────────────── conditionals ──────────────────────────
 
+
 def _explain_if(node: ast.If, variables: dict, **ctx) -> str:
     test_src = _expr_to_str(node.test)
     branch = ctx.get("branch", True)
@@ -181,12 +186,14 @@ def _explain_if(node: ast.If, variables: dict, **ctx) -> str:
 
 # ────────────────────────── function definitions ──────────────────────────
 
+
 def _explain_function_def(node: ast.FunctionDef) -> str:
     args = ", ".join(a.arg for a in node.args.args)
     return f"Defining function '{node.name}({args})'"
 
 
 # ────────────────────────── class definitions ──────────────────────────
+
 
 def _explain_class_def(node: ast.ClassDef, **ctx) -> str:
     """Explain a class definition — list its methods."""
@@ -199,6 +206,7 @@ def _explain_class_def(node: ast.ClassDef, **ctx) -> str:
 
 # ────────────────────────── return ──────────────────────────
 
+
 def _explain_return(node: ast.Return, variables: dict) -> str:
     if node.value is None:
         return "Returning None"
@@ -207,6 +215,7 @@ def _explain_return(node: ast.Return, variables: dict) -> str:
 
 
 # ────────────────────────── comprehensions ──────────────────────────
+
 
 def _explain_list_comp(iter_src: str, count: int) -> str:
     """Explain a list comprehension result."""
@@ -224,6 +233,7 @@ def _explain_dict_comp(iter_src: str, count: int) -> str:
 
 
 # ────────────────────────── instance-related ──────────────────────────
+
 
 def _explain_instantiation(class_name: str) -> str:
     """Explain a class instantiation."""

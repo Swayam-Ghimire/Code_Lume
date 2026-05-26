@@ -2,13 +2,13 @@
 WebSocket endpoint for real-time code execution.
 
 Protocol:
-    Client → Server:
-        { "type": "START",          "token": "jwt...", "code": "...", "breakpoints": [5, 12] }
+    Client -> Server:
+        { "type": "START",          "token": "jwt...", "code": "...", "breakpoints": [5, 12], "language": "python" }
         { "type": "INPUT_RESPONSE", "value": "Alice" }
         { "type": "RESUME" }
-        { "type": "VALIDATE",       "code": "..." }
+        { "type": "VALIDATE",       "code": "...", "language": "python" }
 
-    Server → Client:
+    Server -> Client:
         { "type": "STEP",              "line": 3, "code": "x = 5", ... }
         { "type": "INPUT_REQUIRED",    "prompt": "Enter name: " }
         { "type": "BREAKPOINT_HIT",    "line": 5 }
@@ -26,8 +26,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.core.security import decode_access_token
 from app.core.database import SessionLocal
-from app.engine.simulator import simulate_stream
-from app.engine.complexity import analyze_complexity
+from app.languages.registry import get_adapter, is_supported
 from app.repositories import analysis_repo
 from app.services.analysis_service import validate_syntax
 
@@ -61,13 +60,22 @@ async def _handle_session(websocket: WebSocket) -> None:
 
     # Handle pre-execution VALIDATE messages
     while msg.get("type") == "VALIDATE":
-        result = validate_syntax(msg.get("code", ""))
-        await websocket.send_json({
-            "type": "VALIDATION_RESULT",
-            "valid": result.valid,
-            "error": result.error,
-            "line": result.line,
-        })
+        language = msg.get("language", "python")
+        if not is_supported(language):
+            await websocket.send_json({
+                "type": "VALIDATION_RESULT",
+                "valid": False,
+                "error": f"Unsupported language: '{language}'",
+                "line": None,
+            })
+        else:
+            result = validate_syntax(msg.get("code", ""), language)
+            await websocket.send_json({
+                "type": "VALIDATION_RESULT",
+                "valid": result.valid,
+                "error": result.error,
+                "line": result.line,
+            })
         raw = await websocket.receive_text()
         msg = json.loads(raw)
 
@@ -85,6 +93,16 @@ async def _handle_session(websocket: WebSocket) -> None:
     user_id: int = int(payload.get("sub"))
     code: str = msg.get("code", "")
     breakpoints: set[int] = set(msg.get("breakpoints", []))
+    language: str = msg.get("language", "python")
+
+    if not is_supported(language):
+        await websocket.send_json({
+            "type": "ERROR",
+            "message": f"Unsupported language: '{language}'",
+        })
+        return
+
+    adapter = get_adapter(language)
 
     # 4. Accumulate steps for DB persistence
     collected_steps: list[dict] = []
@@ -115,10 +133,10 @@ async def _handle_session(websocket: WebSocket) -> None:
                 return
 
     # 5. Run the simulation
-    await simulate_stream(code, breakpoints, on_step, get_input, wait_resume)
+    await adapter.simulate_stream(code, breakpoints, on_step, get_input, wait_resume)
 
     # 6. Compute complexity
-    complexity = analyze_complexity(code)
+    complexity = adapter.estimate_complexity(code)
 
     # 7. Save to database (failure is logged but does not break the session)
     try:
@@ -130,7 +148,7 @@ async def _handle_session(websocket: WebSocket) -> None:
                 code=code,
                 trace_json=collected_steps,
                 complexity=complexity,
-                language="python",
+                language=language,
             )
         finally:
             db.close()
