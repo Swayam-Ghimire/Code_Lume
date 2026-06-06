@@ -53,7 +53,13 @@ pip install -r requirements.txt
 alembic upgrade head
 ```
 
-#### 4. Run the Server (All Platforms)
+#### 4. Configure AI Provider (Optional)
+The visualizer includes AI-powered code insights. Copy `.env.example` to `.env` inside the `backend` folder and uncomment the provider you want to use:
+- **Ollama**: Free, local, private inference (`codellama`).
+- **OpenRouter**: Access to 100+ models (Claude, Gemini, etc.) using the OpenAI template.
+- **OpenAI**: Direct integration.
+
+#### 5. Run the Server (All Platforms)
 ```bash
 uvicorn app.main:app --reload
 ```
@@ -86,3 +92,5 @@ The application will be available at `http://localhost:5173`.
 - **Phase 6**: Expanding Execution Engine — Comprehensions, Methods, OOP (Completed ✅)
 - **Phase 7**: Bug Fixes & UI Polish — Serialization, History Nav, AI Toggle (Completed ✅)
 - **Phase 8**: The Interactivity Engine — WebSocket Execution, input(), Breakpoints (Completed ✅)
+- **Phase 9**: Multi-Language Support Foundation (Completed ✅)
+- **Phase 10**: Real AI Integration — Multi-Provider Factory, Ollama, OpenRouter, and strict JWT expiry (Completed ✅)

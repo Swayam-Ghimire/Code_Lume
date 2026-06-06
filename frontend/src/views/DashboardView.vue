@@ -318,6 +318,25 @@ const analyze = async () => {
 
   // Run via WebSocket — steps stream in real-time
   await startAnalysis(code.value, bp, selectedLanguage.value)
+
+  // Fetch AI Insights if enabled and execution succeeded
+  if (aiEnabled.value && !wsError.value) {
+    aiExplanation.value = 'Generating AI explanation... (this may take a few seconds)'
+    try {
+      const { data } = await api.post('/code/ai-explain', {
+        code: code.value,
+        language: selectedLanguage.value,
+        ai_mode: true
+      })
+      if (data.explanation) {
+        aiExplanation.value = data.explanation
+      } else {
+        aiExplanation.value = 'AI could not generate an explanation. Ensure your provider is correctly configured.'
+      }
+    } catch (e) {
+      aiExplanation.value = 'Error fetching AI explanation: ' + (e.response?.data?.detail || e.message)
+    }
+  }
 }
 
 const handleStepChange = (idx) => {
@@ -695,6 +714,7 @@ h2 {
   font-size: 0.9rem;
   color: var(--text);
   line-height: 1.4;
+  white-space: pre-wrap;
 }
 
 .right-panel {
