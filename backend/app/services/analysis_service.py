@@ -38,8 +38,8 @@ async def perform_analysis(
       2. Validate syntax - return early on error
       3. Run simulation (full trace)
       4. Estimate complexity
-      5. Optional AI explanation (placeholder)
-      6. Persist to database
+      5. Persist to database (before AI so we have the analysis ID)
+      6. Optional AI explanation
       7. Return result
     """
     adapter = get_adapter(language)
@@ -59,14 +59,8 @@ async def perform_analysis(
     # 3. Complexity
     complexity = adapter.estimate_complexity(code)
 
-    # 4. AI (placeholder - Phase 12 replaces this)
-    ai_explanation = None
-    if ai_mode:
-        from app.services.ai_service import generate_ai_explanation
-        ai_explanation = await generate_ai_explanation(code, trace, complexity)
-
-    # 5. Persist
-    analysis_repo.create_analysis(
+    # 4. Persist (before AI call so we have saved.id for the AI response FK)
+    saved = analysis_repo.create_analysis(
         db=db,
         user_id=user_id,
         code=code,
@@ -74,6 +68,19 @@ async def perform_analysis(
         complexity=complexity,
         language=language,
     )
+
+    # 5. AI (optional — gracefully degrades if provider is unavailable)
+    ai_explanation = None
+    if ai_mode:
+        from app.services.ai_service import generate_ai_explanation
+        ai_explanation = await generate_ai_explanation(
+            code=code,
+            trace=trace,
+            complexity=complexity,
+            language=language,
+            db=db,
+            analysis_id=saved.id,
+        )
 
     return AnalyzeResult(
         complexity=complexity,

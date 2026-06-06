@@ -9,8 +9,9 @@ from app.schemas.analysis import AnalysisOut
 from app.models.user import User
 from app.api.deps import get_current_user
 from app.services import analysis_service
+from app.services.ai_service import get_provider_status, generate_ai_explanation
 from app.repositories import analysis_repo
-from app.languages.registry import is_supported, list_languages
+from app.languages.registry import get_adapter, is_supported, list_languages
 
 router = APIRouter(prefix="/code", tags=["Code Analysis"])
 
@@ -69,3 +70,48 @@ def get_user_analyses(
 ):
     """Return the authenticated user's full analysis history."""
     return analysis_repo.get_analyses_by_user(db, current_user.id)
+
+
+@router.get("/ai-status")
+async def ai_status():
+    """
+    Return the current AI provider status.
+    Public endpoint — no authentication required.
+    Used by the frontend to show/hide the AI toggle.
+    """
+    return await get_provider_status()
+
+
+@router.post("/ai-explain")
+async def ai_explain(
+    payload: AnalyzeInput,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Generate an AI explanation for submitted code on demand.
+
+    Used by the frontend after a WebSocket execution completes —
+    the WebSocket does not generate AI explanations inline.
+    The frontend calls this separately only if AI mode is toggled on.
+
+    Returns {"explanation": str | None} — None if AI is not configured.
+    """
+    if not is_supported(payload.language):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Unsupported language: '{payload.language}'",
+        )
+
+    adapter = get_adapter(payload.language)
+    trace = adapter.simulate(payload.code)
+    complexity = adapter.estimate_complexity(payload.code)
+
+    explanation = await generate_ai_explanation(
+        code=payload.code,
+        trace=trace,
+        complexity=complexity,
+        language=payload.language,
+        db=db,
+    )
+    return {"explanation": explanation}

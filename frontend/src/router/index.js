@@ -26,13 +26,37 @@ const router = createRouter({
   ],
 })
 
-// Navigation guard (simplified)
+// Check if the JWT token is expired
+function isTokenExpired(token) {
+  if (!token) return true
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1]))
+    const now = Math.floor(Date.now() / 1000)
+    return payload.exp < now
+  } catch (e) {
+    return true // If decoding fails, assume invalid/expired
+  }
+}
+
+// Navigation guard
 router.beforeEach((to, from, next) => {
   const token = localStorage.getItem('token')
-  if (to.name !== 'login' && to.name !== 'register' && !token) {
-    next({ name: 'login' })
+  const requiresAuth = to.name !== 'login' && to.name !== 'register'
+
+  if (requiresAuth) {
+    if (!token || isTokenExpired(token)) {
+      if (token) localStorage.removeItem('token') // Clean up expired token
+      next({ name: 'login' })
+    } else {
+      next()
+    }
   } else {
-    next()
+    // If navigating to login/register while already validly logged in, skip to dashboard
+    if (token && !isTokenExpired(token)) {
+      next({ name: 'home' })
+    } else {
+      next()
+    }
   }
 })
 

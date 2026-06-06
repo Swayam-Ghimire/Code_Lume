@@ -49,7 +49,7 @@ async def auth_token(client: AsyncClient) -> str:
     # 1. Register
     await client.post(
         "/auth/register",
-        json={"email": "test@example.com", "password": "password123"}
+        json={"email": "test@example.com", "name": "Test User", "password": "password123"}
     )
     # 2. Login
     response = await client.post(
