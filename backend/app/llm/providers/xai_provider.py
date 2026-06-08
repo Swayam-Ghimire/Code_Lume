@@ -41,8 +41,9 @@ class XAIProvider(BaseLLMProvider):
         trace: list[dict],
         complexity: str,
         language: str,
+        prompt_override: str | None = None,
     ) -> str:
-        prompt = build_explanation_prompt(code, trace, complexity, language)
+        prompt = prompt_override or build_explanation_prompt(code, trace, complexity, language)
         payload = {
             "model": self._model,
             "messages": [{"role": "user", "content": prompt}],

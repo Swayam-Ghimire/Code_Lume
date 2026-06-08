@@ -54,6 +54,7 @@ class BaseLLMProvider(ABC):
         trace: list[dict],
         complexity: str,
         language: str,
+        prompt_override: str | None = None,
     ) -> str:
         """
         Generate a plain-English educational explanation of the code.
@@ -64,6 +65,8 @@ class BaseLLMProvider(ABC):
                         {type, line, code, variables, explanation, output}
             complexity: Big-O string e.g. "O(n)", "O(n^2)"
             language:   language identifier e.g. "python", "java"
+            prompt_override: optional full prompt to send instead of the
+                             default analysis-summary prompt.
 
         Returns:
             Non-empty string containing the AI explanation.

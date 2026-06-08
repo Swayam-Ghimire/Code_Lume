@@ -43,11 +43,7 @@ async def generate_ai_explanation(
       - Provider returns empty content
 
     If db and analysis_id are provided, persists the explanation in
-    the ai_responses table. This is optional — callers may omit them.
-
-    Parameter changes from Phase 3 placeholder:
-      - Added 'language' (was missing — needed for prompt context)
-      - Added 'db' and 'analysis_id' (optional — for persistence)
+    the ai_responses table.
     """
     provider = get_provider()
 

@@ -13,6 +13,8 @@ Design rules:
 
 from __future__ import annotations
 
+import json
+
 
 # ── Trace summarization ────────────────────────────────────────────────────────
 
@@ -109,18 +111,82 @@ Provide a clear, structured explanation with these four sections:
    Avoid restating the variable names verbatim — explain the purpose.
 2. HOW IT WORKS (Step by Step)
    Walk through the key algorithmic steps. Focus on the logic, not every single
-   variable assignment. Three to six bullet points maximum.
+   variable assignment. Use bullet points.
 3. COMPLEXITY EXPLAINED
    Explain why the complexity is {complexity} in simple terms a beginner can understand.
    Use a concrete analogy if it helps.
 4. WATCH OUT FOR
    One specific edge case, potential bug, or common mistake related to this code.
    If the code looks correct, mention one thing a beginner might misunderstand.
+
 Rules:
-- Write in plain English. No LaTeX, no complex notation.
+- Write beautifully formatted Markdown. Use `###` for the headers of the 4 sections above.
+- Use `**bold**` text to highlight key concepts or variable names.
 - Keep each section concise. The whole response should be 200-350 words.
 - Do not repeat the source code back verbatim.
 - Do not start with "Great question!" or similar filler phrases.
 - Respond ONLY with the four sections above. No preamble.
+    """
+    return prompt.strip()
+
+
+def build_step_explanations_prompt(
+    code: str,
+    trace: list[dict],
+    language: str,
+) -> str:
+    """
+    Build a prompt that asks the model to explain every execution step.
+
+    The model must return valid JSON only:
+        {
+          "step_explanations": [
+            {"step_index": 0, "ai_explanation": "..."},
+            ...
+          ]
+        }
+    """
+    lines = []
+    for idx, step in enumerate(trace):
+        lines.append(
+            f"Step {idx}:\n"
+            f"  line: {step.get('line', '?')}\n"
+            f"  code: {step.get('code', '').strip()}\n"
+            f"  rule_explanation: {step.get('explanation', '')}\n"
+            f"  output: {step.get('output')!r}\n"
+            f"  variables: {json.dumps(step.get('variables', {}), ensure_ascii=False)}"
+        )
+
+    steps_block = "\n\n".join(lines) if lines else "No execution steps recorded."
+    language_label = language.capitalize() if language else "Python"
+
+    prompt = f"""You are an expert programming tutor.
+
+Explain every execution step in the following {language_label} program.
+
+--- CODE ---
+```{language}
+{code}
+```
+
+--- STEPS ---
+{steps_block}
+
+--- OUTPUT REQUIREMENTS ---
+Return valid JSON only. No markdown, no prose outside JSON.
+
+Use exactly this shape:
+{{
+  "step_explanations": [
+    {{"step_index": 0, "ai_explanation": "..." }}
+  ]
+}}
+
+Rules:
+- Provide one explanation for every step listed above.
+- Keep each explanation to one concise sentence.
+- Focus on why the step matters, not just what the code says.
+- Do not repeat the rule-based explanation verbatim.
+- Preserve the order of the steps.
 """
     return prompt.strip()

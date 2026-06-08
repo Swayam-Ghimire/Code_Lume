@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.languages.registry import get_adapter
 from app.schemas.code import AnalyzeResult, ValidationResult
 from app.repositories import analysis_repo
+from app.services.step_ai_service import build_step_ai_map, enrich_trace_with_ai
 
 
 def validate_syntax(code: str, language: str = "python") -> ValidationResult:
@@ -59,7 +60,11 @@ async def perform_analysis(
     # 3. Complexity
     complexity = adapter.estimate_complexity(code)
 
-    # 4. Persist (before AI call so we have saved.id for the AI response FK)
+    # 4. Step-level AI enrichment (best-effort, stored with the trace)
+    step_map = await build_step_ai_map(code, trace, language, complexity)
+    trace = enrich_trace_with_ai(trace, step_map)
+
+    # 5. Persist the enriched trace
     saved = analysis_repo.create_analysis(
         db=db,
         user_id=user_id,
@@ -69,7 +74,7 @@ async def perform_analysis(
         language=language,
     )
 
-    # 5. AI (optional — gracefully degrades if provider is unavailable)
+    # 6. AI (optional — overall summary; separate from step-level explanations)
     ai_explanation = None
     if ai_mode:
         from app.services.ai_service import generate_ai_explanation

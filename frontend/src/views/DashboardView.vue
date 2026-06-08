@@ -108,7 +108,7 @@
 
         <div v-if="aiEnabled" class="ai-box">
           <div class="ai-header">AI Insights</div>
-          <div class="ai-body">{{ aiExplanation || 'AI insights will appear here once integrated.' }}</div>
+          <div class="ai-body" v-html="formattedAiExplanation"></div>
         </div>
       </div>
     </main>
@@ -131,19 +131,24 @@ import ExecutionPlayback from '@/components/ExecutionPlayback.vue'
 import InputModal from '@/components/InputModal.vue'
 import { useWebSocketAnalyzer } from '@/composables/useWebSocketAnalyzer'
 import * as monaco from 'monaco-editor'
+import { marked } from 'marked'
 
 const router = useRouter()
 
-// ── WebSocket composable — provides steps, complexity, analyzing, etc. ──
+// WebSocket composable
 const {
   steps, complexity, analyzing, connectionState,
   inputPrompt, pausedAtLine, error: wsError,
   startAnalysis, submitInput, resume, disconnect, loadSnapshot
 } = useWebSocketAnalyzer()
 
-// ── local-only refs (NOT provided by composable) ──
+// Local-only refs
 const code = ref('')
 const aiExplanation = ref('')
+const formattedAiExplanation = computed(() => {
+  if (!aiExplanation.value) return 'AI insights will appear here once integrated.'
+  return marked.parse(aiExplanation.value)
+})
 const syntaxError = ref(null)
 const editorRef = ref(null)
 const selectedExample = ref('')
@@ -317,7 +322,7 @@ const analyze = async () => {
   const bp = Array.from(editorBreakpoints.value)
 
   // Run via WebSocket — steps stream in real-time
-  await startAnalysis(code.value, bp, selectedLanguage.value)
+  await startAnalysis(code.value, bp, selectedLanguage.value, aiEnabled.value)
 
   // Fetch AI Insights if enabled and execution succeeded
   if (aiEnabled.value && !wsError.value) {
@@ -714,7 +719,35 @@ h2 {
   font-size: 0.9rem;
   color: var(--text);
   line-height: 1.4;
-  white-space: pre-wrap;
+}
+
+.ai-body h3 {
+  font-size: 1.05rem;
+  font-weight: 600;
+  margin-top: 1.2rem;
+  margin-bottom: 0.5rem;
+  color: var(--primary);
+}
+.ai-body h3:first-child {
+  margin-top: 0;
+}
+
+.ai-body p {
+  margin-bottom: 0.8em;
+}
+
+.ai-body ul, .ai-body ol {
+  padding-left: 1.5rem;
+  margin-bottom: 1rem;
+}
+
+.ai-body li {
+  margin-bottom: 0.3rem;
+}
+
+.ai-body strong {
+  font-weight: 600;
+  color: var(--primary);
 }
 
 .right-panel {

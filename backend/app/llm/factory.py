@@ -54,9 +54,13 @@ def get_provider() -> BaseLLMProvider | None:
         from app.llm.providers.ollama_provider import OllamaProvider
         return OllamaProvider()
 
+    if provider_name == "groq":
+        from app.llm.providers.groq_provider import GroqProvider
+        return GroqProvider()
+
     from app.llm.base import ProviderError
     raise ProviderError(
         f"Unknown LLM_PROVIDER value: '{provider_name}'. "
-        f"Supported values: openai, anthropic, xai, ollama",
+        f"Supported values: openai, anthropic, xai, ollama, groq",
         provider_name=provider_name,
     )

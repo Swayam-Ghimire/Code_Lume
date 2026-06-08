@@ -25,10 +25,12 @@ class ValidationResult(BaseModel):
 
 
 class ExecutionStep(BaseModel):
+    step_index: int | None = None
     line: int
     code: str
     variables: dict
     explanation: str
+    ai_explanation: str | None = None
     output: str | None = None
 
 
