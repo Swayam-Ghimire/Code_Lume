@@ -145,25 +145,53 @@ async def _handle_session(websocket: WebSocket) -> None:
     # 6. Compute complexity
     complexity = adapter.estimate_complexity(code)
 
-    # 6b. Step-level AI enrichment (best-effort, after execution completes)
-    print(f"[ws] Execution complete. ai_mode={ai_mode}, steps={len(collected_steps)}")
+    # 6b. Step-level AI enrichment
     enriched_steps = collected_steps
     if ai_mode:
         try:
-            print("[ws] Starting AI enrichment...")
-            step_map = await build_step_ai_map(code, collected_steps, language, complexity)
-            print(f"[ws] AI enrichment complete. Map size: {len(step_map)}")
-            enriched_steps = enrich_trace_with_ai(collected_steps, step_map)
+            # OPTIMIZATION: Check if we have a recent identical analysis with AI data
+            db = SessionLocal()
+            try:
+                existing = analysis_repo.get_latest_analysis_by_code(db, user_id, code, language)
+                if existing and existing.trace_json and len(existing.trace_json) == len(collected_steps):
+                    # Extract previous explanations
+                    cached_step_map = {
+                        idx: step["ai_explanation"]
+                        for idx, step in enumerate(existing.trace_json)
+                        if step.get("ai_explanation")
+                    }
+                    
+                    if cached_step_map:
+                        print(f"[ws] Reusing {len(cached_step_map)} AI explanations from analysis {existing.id}")
+                        enriched_steps = enrich_trace_with_ai(collected_steps, cached_step_map)
 
-            for idx, step in enumerate(enriched_steps):
-                ai_explanation = step.get("ai_explanation")
-                if ai_explanation:
-                    await websocket.send_json({
-                        "type": "STEP_AI",
-                        "step_index": idx,
-                        "ai_explanation": ai_explanation,
-                    })
-            print(f"[ws] Sent {len(step_map)} AI explanations to client.")
+                        # Stream the "cached" AI explanations back to client
+                        for idx, step in enumerate(enriched_steps):
+                            if step.get("ai_explanation"):
+                                await websocket.send_json({
+                                    "type": "STEP_AI",
+                                    "step_index": idx,
+                                    "ai_explanation": step["ai_explanation"],
+                                })
+                        
+                        # Skip the heavy LLM call below
+                        ai_mode = False 
+            finally:
+                db.close()
+
+            if ai_mode:
+                print("[ws] Starting new AI enrichment...")
+                step_map = await build_step_ai_map(code, collected_steps, language, complexity)
+                enriched_steps = enrich_trace_with_ai(collected_steps, step_map)
+
+                for idx, step in enumerate(enriched_steps):
+                    ai_explanation = step.get("ai_explanation")
+                    if ai_explanation:
+                        await websocket.send_json({
+                            "type": "STEP_AI",
+                            "step_index": idx,
+                            "ai_explanation": ai_explanation,
+                        })
         except Exception as e:
             print(f"[ws] AI enrichment failed: {e}")
 

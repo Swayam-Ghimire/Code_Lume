@@ -103,6 +103,14 @@ async def ai_explain(
             detail=f"Unsupported language: '{payload.language}'",
         )
 
+    # OPTIMIZATION: Check if we have a recent identical analysis with an AI summary
+    existing = analysis_repo.get_latest_analysis_by_code(db, current_user.id, payload.code, payload.language)
+    if existing and existing.ai_responses:
+        # ai_responses is a list (relationship). Use the latest one.
+        latest_reply = existing.ai_responses[-1]
+        print(f"[api] Reusing existing AI summary from analysis {existing.id}")
+        return {"explanation": latest_reply.ai_explanation}
+
     adapter = get_adapter(payload.language)
     trace = adapter.simulate(payload.code)
     complexity = adapter.estimate_complexity(payload.code)
@@ -113,5 +121,6 @@ async def ai_explain(
         complexity=complexity,
         language=payload.language,
         db=db,
+        analysis_id=existing.id if existing else None,
     )
     return {"explanation": explanation}
