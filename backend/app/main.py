@@ -8,6 +8,7 @@ from app.core.database import engine, Base
 from app.api.auth import router as auth_router
 from app.api.code import router as code_router
 from app.api.ws import router as ws_router
+from app.api.learn import router as learn_router
 
 # Create all tables (development convenience — Alembic used for migrations)
 Base.metadata.create_all(bind=engine)
@@ -31,6 +32,7 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(code_router)
 app.include_router(ws_router)
+app.include_router(learn_router)
 
 
 @app.get("/", tags=["Health"])
