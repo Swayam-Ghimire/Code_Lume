@@ -2,60 +2,60 @@
 
 ## System Overview
 
-CodeLume is layered into four tiers:
-
 ```
 Browser (Vue 3)
     ↓ HTTP + WebSocket
-FastAPI (API layer)
+FastAPI (API Layer)
+    ↓                    ↓
+Services + Repos     Piston API (external)
     ↓
-Services + Repositories (business logic + DB access)
-    ↓
-SQLite (via SQLAlchemy 2.0 + Alembic)
+SQLite
 ```
 
-## Backend Layers
-
-### API Layer (`app/api/`)
+## API Layer (`app/api/`)
 
 Receives HTTP and WebSocket messages. Validates request shape.
 Delegates to services or repositories. Never contains business logic.
-Never imports from `app/languages/` or `app/llm/` directly.
+Never imports directly from `app/languages/` or `app/llm/`.
 
-Files: `auth.py`, `code.py`, `ws.py`, `learn.py`
+| File | Prefix | Auth |
+|------|--------|------|
+| `auth.py` | `/auth` | Public |
+| `code.py` | `/code` | Mixed |
+| `ws.py` | `/ws` | JWT in START message |
+| `learn.py` | `/learn` | Mixed (`get_optional_user`) |
+| `compiler.py` | `/compiler` | Public |
 
-### Service Layer (`app/services/`)
+## Service Layer (`app/services/`)
 
-Contains orchestration logic. Coordinates between the engine layer,
-repository layer, and LLM layer.
+| Service | Responsibility |
+|---------|---------------|
+| `analysis_service.py` | Validate → simulate → enrich → persist |
+| `ai_service.py` | Delegate to LLM factory, persist to ai_responses |
+| `step_ai_service.py` | Per-step LLM enrichment, batching, 429 handling |
+| `compiler_service.py` | Proxy to Piston API, parse response, normalize output |
 
-- `analysis_service.py` — validates, simulates, enriches, persists
-- `ai_service.py` — delegates to LLM factory, persists to ai_responses
-- `step_ai_service.py` — per-step LLM enrichment with batching and rate limit handling
+## Engine Layer (`app/languages/`)
 
-### Engine Layer (`app/languages/`)
-
-Contains all language-specific execution logic.
-Accessed only through the `BaseLanguageAdapter` interface and registry.
+AST-based simulation. No code execution. No subprocess.
 
 ```
 languages/
-    base.py         BaseLanguageAdapter ABC
-    registry.py     {slug → adapter} mapping
-    python/         PythonAdapter + AST simulator + explainer + complexity
-    java/           JavaAdapter + javalang simulator + complexity
+    base.py      BaseLanguageAdapter ABC
+    registry.py  {slug → adapter} — add one line to register a new language
+    python/      PythonAdapter + simulator + explainer + complexity
+    java/        JavaAdapter + javalang simulator + complexity
 ```
 
-### LLM Layer (`app/llm/`)
+## LLM Layer (`app/llm/`)
 
-Handles all AI provider communication. Accessed only through `BaseLLMProvider`
-and `get_provider()` factory. No vendor SDKs — pure httpx.
+All AI calls go through `BaseLLMProvider`. No vendor SDKs.
 
 ```
 llm/
-    base.py                 BaseLLMProvider ABC + ProviderError
-    factory.py              get_provider() — reads LLM_PROVIDER env var
-    prompt_templates.py     All prompts in one place
+    base.py               BaseLLMProvider ABC + ProviderError
+    factory.py            get_provider() reads LLM_PROVIDER env var
+    prompt_templates.py   build_explanation_prompt + build_step_explanations_prompt
     providers/
         openai_provider.py
         anthropic_provider.py
@@ -64,85 +64,98 @@ llm/
         ollama_provider.py
 ```
 
-### Repository Layer (`app/repositories/`)
+## Repository Layer (`app/repositories/`)
 
-All SQLAlchemy queries live here. Services and API routes never write raw queries.
+All SQLAlchemy queries live here. Services and routes never write raw queries.
 
-- `user_repo.py` — User CRUD
-- `analysis_repo.py` — Analysis CRUD + latest-by-code lookup
-- `language_repo.py` — Language lookup by slug/id
-- `phase_repo.py` — Phase lookup by language, by slug pair
-- `topic_repo.py` — Topic lookup, navigation, slug enumeration for AI
-- `progress_repo.py` — Mark/unmark complete, completion stats
+```
+user_repo.py       User CRUD
+analysis_repo.py   Analysis CRUD + latest-by-code lookup
+language_repo.py   get_all, get_by_slug, get_by_id
+phase_repo.py      get_by_language_id, get_by_id, get_by_slugs
+topic_repo.py      get_by_phase_id, get_by_slug, get_all_slugs_for_language, counts
+progress_repo.py   mark_complete, unmark_complete, reset_phase, completion stats
+```
 
-## Key Data Flow: Code Visualization
+## Data Flows
+
+### Visualizer — HTTP
 
 ```
 POST /code/analyze
-    → analysis_service.perform_analysis()
-        → adapter.validate() — syntax check
-        → adapter.simulate() — build step trace
-        → adapter.estimate_complexity() — Big-O
-        → step_ai_service.build_step_ai_map() — enrich steps with LLM (optional)
-        → analysis_repo.create_analysis() — persist enriched trace
-        → ai_service.generate_ai_explanation() — overall explanation (optional)
+    → adapter.validate()
+    → adapter.simulate() → step trace
+    → adapter.estimate_complexity()
+    → step_ai_service.build_step_ai_map() [if LLM configured]
+    → analysis_repo.create_analysis()
+    → ai_service.generate_ai_explanation() [if ai_mode=True]
     ← AnalyzeResult{complexity, steps, ai_explanation}
 ```
 
-## Key Data Flow: WebSocket Visualization
+### Visualizer — WebSocket
 
 ```
 WS /ws/analyze
-    → authenticate via JWT in START message
-    → adapter.simulate_stream(code, breakpoints, on_step, get_input, wait_resume)
-        → yields STEP messages in real time
-        → pauses on INPUT_REQUIRED (input()) and BREAKPOINT_HIT
-    → adapter.estimate_complexity()
-    → analysis_repo.create_analysis()
-    → send DONE{complexity}
+    → JWT auth via START.token
+    → adapter.simulate_stream(on_step, get_input, wait_resume)
+    → STEP / INPUT_REQUIRED / BREAKPOINT_HIT / RESUME messages
+    → analysis_repo.create_analysis() on completion
+    → DONE{complexity}
 ```
 
-## Key Data Flow: Learning Progress
+### Learning Progress
 
 ```
-GET /learn/modules → language_repo + progress_repo (completion stats)
-GET /learn/topics/:slug → topic_repo + progress_repo (is_completed + nav)
-POST /learn/topics/:slug/complete → progress_repo.mark_complete()
-GET /learn/progress → full stats across all languages and phases
+GET  /learn/modules                 → language_repo + progress_repo
+GET  /learn/modules/{slug}/phases   → language_repo + phase_repo + progress_repo
+GET  /learn/phases/{id}/topics      → phase_repo + topic_repo + progress_repo
+GET  /learn/topics/{slug}           → topic_repo + progress_repo + sibling nav
+POST /learn/topics/{slug}/complete  → progress_repo.mark_complete()
+GET  /learn/progress                → full per-language, per-phase aggregation
 ```
 
-## Authentication
+### Compiler
 
-JWT in Authorization header (Bearer token) for protected endpoints.
-Optional JWT for public endpoints that include per-user data when authenticated.
-WebSocket authentication: JWT included in the START message body (not header).
+```
+POST /compiler/run
+    → compiler_service.run_code(code, language, stdin)
+        → POST {PISTON_URL}/execute
+        → parse compile block (Java) + run block
+        → check signal == SIGKILL for timeout
+    ← RunOutput{stdout, stderr, exit_code, timed_out, compile_error}
 
-## Database Migrations
-
-Use Alembic for all schema changes:
-```bash
-alembic revision --autogenerate -m "description"
-alembic upgrade head
+POST /compiler/check
+    → compiler_service.check_output(code, language, expected_output)
+        → run_code()
+        → stdout.strip() == expected_output.strip()
+    ← CheckOutput{passed, actual_output, expected_output, ...}
 ```
 
-Never use `Base.metadata.create_all()` for production schema changes.
-`main.py` calls it only as a development convenience.
+## Authentication Model
 
-## Adding a New Language
+| Dependency | Behaviour |
+|------------|-----------|
+| `get_current_user` | Requires valid JWT — raises 401 if missing or invalid |
+| `get_optional_user` | Returns `User` if valid JWT present, `None` otherwise — never raises |
 
-1. Create `app/languages/{lang}/adapter.py` extending `BaseLanguageAdapter`
-2. Implement: `validate`, `estimate_complexity`, `simulate`, `simulate_stream`
-3. Add one line to `app/languages/registry.py`: `_register(NewAdapter())`
-4. Add seed data topics for the new language in `seed_data.py`
-5. Run `python seed_curriculum.py`
+WebSocket auth: JWT sent in the `START` message body, not in HTTP headers.
+Compiler: no auth — Piston handles sandboxing.
 
-No other files need to change.
+## Adding a Language
 
-## Adding a New LLM Provider
+1. `app/languages/{lang}/adapter.py` — extend `BaseLanguageAdapter`
+2. Implement `validate`, `estimate_complexity`, `simulate`, `simulate_stream`
+3. One line in `registry.py`: `_register(MyAdapter())`
+4. One entry in `compiler_service.PISTON_RUNTIMES` (for real execution)
+5. Add seed topics to `seed_data.py`, run `seed_curriculum.py`
 
-1. Create `app/llm/providers/{name}_provider.py` extending `BaseLLMProvider`
-2. Implement: `generate_explanation(prompt_override supported)`, `health_check`
-3. Add one case to `app/llm/factory.py`
-4. Add env vars to `config.py` and `.env.example`
+Nothing else changes.
 
-No other files need to change.
+## Adding an LLM Provider
+
+1. `app/llm/providers/{name}_provider.py` — extend `BaseLLMProvider`
+2. Implement `generate_explanation(prompt_override=...)` and `health_check()`
+3. One case in `llm/factory.py`
+4. One or two fields in `config.py`
+
+Nothing else changes.
