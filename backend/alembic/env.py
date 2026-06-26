@@ -11,6 +11,10 @@ from app.core.database import Base
 from app.models.user import User  # noqa: F401
 from app.models.analysis import Analysis  # noqa: F401
 from app.models.ai_response import AIResponse  # noqa: F401
+from app.models.language import Language   # noqa: F401
+from app.models.phase import Phase         # noqa: F401
+from app.models.topic import Topic         # noqa: F401
+from app.models.progress import UserProgress  # noqa: F401
 
 config = context.config
 

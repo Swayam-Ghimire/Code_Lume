@@ -20,13 +20,13 @@ def upgrade() -> None:
         ['language'],
         unique=False,
     )
-    op.alter_column(
-        'analyses',
-        'language',
-        server_default='python',
-        nullable=False,
-        existing_type=sa.String(),
-    )
+    with op.batch_alter_table('analyses') as batch_op:
+        batch_op.alter_column(
+            'language',
+            server_default='python',
+            nullable=False,
+            existing_type=sa.String(),
+        )
 
 
 def downgrade() -> None:
