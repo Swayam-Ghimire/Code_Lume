@@ -94,3 +94,6 @@ The application will be available at `http://localhost:5173`.
 - **Phase 8**: The Interactivity Engine — WebSocket Execution, input(), Breakpoints (Completed ✅)
 - **Phase 9**: Multi-Language Support Foundation (Completed ✅)
 - **Phase 10**: Real AI Integration — Multi-Provider Factory, Ollama, OpenRouter, and strict JWT expiry (Completed ✅)
+- **Phase 11**: Learning Data Foundation — Database Curriculum Seeding (Completed ✅)
+- **Phase 12**: Learning Backend API — Topic Navigation and Progress Tracking (Completed ✅)
+- **Phase 13**: Compiler Backend — Sandboxed Execution via Piston API (Completed ✅)
