@@ -34,6 +34,7 @@ Never imports directly from `app/languages/` or `app/llm/`.
 | `ai_service.py` | Delegate to LLM factory, persist to ai_responses |
 | `step_ai_service.py` | Per-step LLM enrichment, batching, 429 handling |
 | `compiler_service.py` | Proxy to Piston API, parse response, normalize output |
+| `explainer_service.py` | Concept detection + detail explanation via LLM, cross-references topic slugs |
 
 ## Engine Layer (`app/languages/`)
 
@@ -55,7 +56,8 @@ All AI calls go through `BaseLLMProvider`. No vendor SDKs.
 llm/
     base.py               BaseLLMProvider ABC + ProviderError
     factory.py            get_provider() reads LLM_PROVIDER env var
-    prompt_templates.py   build_explanation_prompt + build_step_explanations_prompt
+    prompt_templates.py   build_explanation_prompt, build_step_explanations_prompt,
+                          build_concept_detection_prompt, build_concept_detail_prompt
     providers/
         openai_provider.py
         anthropic_provider.py
@@ -131,6 +133,21 @@ POST /compiler/check
     ← CheckOutput{passed, actual_output, expected_output, ...}
 ```
 
+### Explainer
+
+```
+POST /explainer/analyze
+    → explainer_service.analyze_code(code, language, db)
+        → topic_repo.get_all_slugs_for_language()
+        → provider.generate_explanation(prompt_override=build_concept_detection_prompt())
+        → _parse_llm_json() → ExplainerOutput{explanation, concepts, error}
+
+GET /explainer/concept/{name}?language=python
+    → explainer_service.explain_concept(name, language, db)
+        → provider.generate_explanation(prompt_override=build_concept_detail_prompt())
+        → _parse_llm_json() → ConceptDetailOutput{name, description, syntax_example, code_example, topic_slug}
+```
+
 ## Authentication Model
 
 | Dependency | Behaviour |
@@ -139,7 +156,7 @@ POST /compiler/check
 | `get_optional_user` | Returns `User` if valid JWT present, `None` otherwise — never raises |
 
 WebSocket auth: JWT sent in the `START` message body, not in HTTP headers.
-Compiler: no auth — Piston handles sandboxing.
+Compiler and explainer: no auth — fully public.
 
 ## Adding a Language
 
