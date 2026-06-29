@@ -190,3 +190,52 @@ Rules:
 - Preserve the order of the steps.
 """
     return prompt.strip()
+
+
+def build_concept_detection_prompt(code: str, language: str, valid_slugs: list[str]) -> str:
+    slugs_str = ", ".join(valid_slugs) if valid_slugs else "none available"
+    language_label = language.capitalize()
+    return f"""You are a programming education assistant analyzing {language_label} code.
+
+Source code:
+```{language}
+{code}
+```
+
+Identify 3 to 8 distinct programming concepts demonstrated in this code.
+Cross-reference each with these curriculum topic slugs where possible: {slugs_str}
+
+Return ONLY a valid JSON object. No markdown fences. No preamble.
+
+{{
+  "explanation": "2-3 sentence plain English summary of what this code does",
+  "concepts": [
+    {{
+      "name": "Concept Name",
+      "description": "2-3 beginner-friendly sentences explaining this concept",
+      "syntax_example": "minimal {language} code showing this concept (5 lines max)",
+      "topic_slug": "exact matching slug from list above or null"
+    }}
+  ]
+}}""".strip()
+
+
+def build_concept_detail_prompt(concept_name: str, language: str, valid_slugs: list[str]) -> str:
+    slugs_str = ", ".join(valid_slugs) if valid_slugs else "none available"
+    language_label = language.capitalize()
+    return f"""You are a programming education assistant.
+
+Explain the concept "{concept_name}" in {language_label} for a beginner.
+
+Return ONLY a valid JSON object. No markdown fences. No preamble.
+
+{{
+  "name": "official concept name",
+  "description": "3-4 plain English sentences explaining what this concept is and why it matters",
+  "syntax_example": "{language} syntax pattern (under 8 lines)",
+  "code_example": "complete working {language} example (under 20 lines)",
+  "topic_slug": "exact matching slug or null"
+}}
+
+Valid topic slugs for {language_label}: {slugs_str}""".strip()
+

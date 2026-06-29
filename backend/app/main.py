@@ -10,6 +10,7 @@ from app.api.code import router as code_router
 from app.api.ws import router as ws_router
 from app.api.learn import router as learn_router
 from app.api.compiler import router as compiler_router
+from app.api.explainer import router as explainer_router
 
 # Create all tables (development convenience — Alembic used for migrations)
 Base.metadata.create_all(bind=engine)
@@ -35,6 +36,7 @@ app.include_router(code_router)
 app.include_router(ws_router)
 app.include_router(learn_router)
 app.include_router(compiler_router)
+app.include_router(explainer_router)
 
 
 @app.get("/", tags=["Health"])
