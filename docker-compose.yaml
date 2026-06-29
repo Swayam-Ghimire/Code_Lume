@@ -1,0 +1,45 @@
+# CodeLume — Piston code execution engine
+# Run with: docker compose up -d
+# Piston API base: http://localhost:2000/api/v2
+#
+# First-time startup installs Python and Java runtimes automatically (takes ~2-5 min).
+# Check progress: docker logs codelume_piston_setup
+
+services:
+  piston:
+    image: ghcr.io/engineer-man/piston
+    container_name: codelume_piston
+    restart: unless-stopped
+    privileged: true
+    ports:
+      - "2000:2000"
+    volumes:
+      - piston_packages:/piston/packages
+
+  piston-setup:
+    image: curlimages/curl:latest
+    container_name: codelume_piston_setup
+    depends_on:
+      - piston
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      "
+      echo 'Waiting for Piston to be ready...' &&
+      until curl -sf http://piston:2000/api/v2/runtimes > /dev/null; do
+        echo 'Piston not ready yet, retrying in 5s...' && sleep 5;
+      done &&
+      echo 'Piston is up. Installing Python 3.10.0...' &&
+      curl -sf -X POST http://piston:2000/api/v2/packages
+        -H 'Content-Type: application/json'
+        -d '{\"language\":\"python\",\"version\":\"3.10.0\"}' &&
+      echo 'Installing Java 15.0.2...' &&
+      curl -sf -X POST http://piston:2000/api/v2/packages
+        -H 'Content-Type: application/json'
+        -d '{\"language\":\"java\",\"version\":\"15.0.2\"}' &&
+      echo 'All runtimes installed successfully.'
+      "
+    restart: "no"
+
+volumes:
+  piston_packages:
+    driver: local

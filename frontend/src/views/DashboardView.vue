@@ -1,64 +1,66 @@
 <template>
   <div class="dashboard">
-    <nav class="navbar">
-      <div class="nav-brand">CodeLume</div>
-      <div class="nav-links">
-        <select
-          v-model="selectedLanguage"
-          @change="onLanguageChange"
-          class="language-select"
-          :disabled="analyzing"
-        >
-          <option
-            v-for="lang in availableLanguages"
-            :key="lang.id"
-            :value="lang.id"
-          >
-            {{ lang.name }}
-          </option>
-        </select>
-        <select
-          v-if="selectedLanguage === 'python'"
-          v-model="selectedExample"
-          @change="loadExample"
-          class="example-select"
-        >
-          <option value="">Load Example...</option>
-          <option value="bubble">Bubble Sort</option>
-          <option value="fibonacci">Fibonacci</option>
-          <option value="factorial">Factorial Map</option>
-          <option value="inputDemo">Input Demo</option>
-        </select>
-        <span class="connection-dot" :class="connectionDotClass" :title="connectionState"></span>
-        <button @click="toggleTheme" class="theme-btn">{{ theme === 'light' ? '🌙' : '☀️' }}</button>
-        <label class="ai-toggle" :class="{ active: aiEnabled }">
-          <input type="checkbox" v-model="aiEnabled" />
-          <span class="toggle-track">
-            <span class="toggle-thumb"></span>
-          </span>
-          <span class="toggle-label">AI Insights</span>
-        </label>
-        <router-link to="/">Visualizer</router-link>
-        <router-link to="/history">History</router-link>
-        <button @click="logout" class="logout-btn">Logout</button>
-      </div>
-    </nav>
-
     <main class="main-content">
       <div class="left-panel">
         <div class="panel-header">
-          <h2>Editor</h2>
-          <div class="badge" :class="'complexity-' + (complexity.replace(/[^a-zA-Z1]/g, '') || 'default').toLowerCase()" v-if="complexity">
-            Complexity: {{ complexity }}
+          <div class="panel-title-row">
+            <h2>Editor</h2>
+            <div class="editor-controls">
+              <select
+                v-model="selectedLanguage"
+                @change="onLanguageChange"
+                class="language-select"
+                :disabled="analyzing"
+              >
+                <option
+                  v-for="lang in availableLanguages"
+                  :key="lang.id"
+                  :value="lang.id"
+                >
+                  {{ lang.name }}
+                </option>
+              </select>
+              <select
+                v-if="selectedLanguage === 'python'"
+                v-model="selectedExample"
+                @change="loadExample"
+                class="example-select"
+              >
+                <option value="">Load Example...</option>
+                <option value="bubble">Bubble Sort</option>
+                <option value="fibonacci">Fibonacci</option>
+                <option value="factorial">Factorial Map</option>
+                <option value="inputDemo">Input Demo</option>
+              </select>
+              <span
+                class="connection-dot"
+                :class="connectionDotClass"
+                :title="connectionState"
+              ></span>
+            </div>
           </div>
-          <button @click="analyze" :disabled="analyzing" class="analyze-btn">
-            {{ analyzing ? 'Analyzing...' : 'Visualize' }}
-          </button>
+          <div class="panel-actions">
+            <div
+              class="badge"
+              :class="
+                'complexity-' +
+                (
+                  complexity.replace(/[^a-zA-Z1]/g, '') || 'default'
+                ).toLowerCase()
+              "
+              v-if="complexity"
+            >
+              Complexity: {{ complexity }}
+            </div>
+            <button @click="analyze" :disabled="analyzing" class="analyze-btn">
+              {{ analyzing ? "Analyzing..." : "Visualize" }}
+            </button>
+          </div>
         </div>
-        
+
         <div class="editor-wrapper">
-          <MonacoEditor 
-            v-model="code" 
+          <MonacoEditor
+            v-model="code"
             ref="editorRef"
             :theme="theme"
             @change="debouncedValidate"
@@ -83,6 +85,13 @@
       <div class="right-panel">
         <div class="panel-header">
           <h2>Execution Visualizer</h2>
+          <label class="ai-toggle" :class="{ active: aiEnabled }">
+            <input type="checkbox" v-model="aiEnabled" />
+            <span class="toggle-track">
+              <span class="toggle-thumb"></span>
+            </span>
+            <span class="toggle-label">AI Insights</span>
+          </label>
         </div>
 
         <!-- Breakpoint paused banner -->
@@ -92,18 +101,18 @@
         </div>
 
         <!-- WebSocket error banner -->
-        <div v-if="wsError" class="ws-error-banner">
-          ❌ {{ wsError }}
-        </div>
-        
+        <div v-if="wsError" class="ws-error-banner">❌ {{ wsError }}</div>
+
         <div v-if="steps.length > 0">
           <ExecutionPlayback :steps="steps" @step-change="handleStepChange" />
         </div>
-        
+
         <div v-else class="empty-visualizer">
           <div class="placeholder-icon">⚡</div>
           <h3>Ready to Visualize</h3>
-          <p>Write some code and click the Visualize button to see it in action.</p>
+          <p>
+            Write some code and click the Visualize button to see it in action.
+          </p>
         </div>
 
         <div v-if="aiEnabled" class="ai-box">
@@ -123,67 +132,77 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
-import { useRouter } from 'vue-router'
-import api from '@/api'
-import MonacoEditor from '@/components/MonacoEditor.vue'
-import ExecutionPlayback from '@/components/ExecutionPlayback.vue'
-import InputModal from '@/components/InputModal.vue'
-import { useWebSocketAnalyzer } from '@/composables/useWebSocketAnalyzer'
-import * as monaco from 'monaco-editor'
-import { marked } from 'marked'
-
-const router = useRouter()
+import { ref, computed, onMounted, onBeforeUnmount } from "vue";
+import api from "@/api";
+import MonacoEditor from "@/components/MonacoEditor.vue";
+import ExecutionPlayback from "@/components/ExecutionPlayback.vue";
+import InputModal from "@/components/InputModal.vue";
+import { useWebSocketAnalyzer } from "@/composables/useWebSocketAnalyzer";
+import * as monaco from "monaco-editor";
+import { marked } from "marked";
 
 // WebSocket composable
 const {
-  steps, complexity, analyzing, connectionState,
-  inputPrompt, pausedAtLine, error: wsError,
-  startAnalysis, submitInput, resume, disconnect, loadSnapshot
-} = useWebSocketAnalyzer()
+  steps,
+  complexity,
+  analyzing,
+  connectionState,
+  inputPrompt,
+  pausedAtLine,
+  error: wsError,
+  startAnalysis,
+  submitInput,
+  resume,
+  disconnect,
+  loadSnapshot,
+} = useWebSocketAnalyzer();
 
 // Local-only refs
-const code = ref('')
-const aiExplanation = ref('')
+const code = ref("");
+const aiExplanation = ref("");
 const formattedAiExplanation = computed(() => {
-  if (!aiExplanation.value) return 'AI insights will appear here once integrated.'
-  return marked.parse(aiExplanation.value)
-})
-const syntaxError = ref(null)
-const editorRef = ref(null)
-const selectedExample = ref('')
-const aiEnabled = ref(false)
-const theme = ref(localStorage.getItem('theme') || 'light')
-const breakpointInput = ref('')
-const availableLanguages = ref([])
-const selectedLanguage = ref('python')
+  if (!aiExplanation.value)
+    return "AI insights will appear here once integrated.";
+  return marked.parse(aiExplanation.value);
+});
+const syntaxError = ref(null);
+const editorRef = ref(null);
+const selectedExample = ref("");
+const aiEnabled = ref(false);
+const theme = ref(localStorage.getItem("theme") || "light");
+const breakpointInput = ref("");
+const availableLanguages = ref([]);
+const selectedLanguage = ref("python");
 
-const toggleTheme = () => {
-  theme.value = theme.value === 'light' ? 'dark' : 'light'
-  localStorage.setItem('theme', theme.value)
-  document.documentElement.setAttribute('data-theme', theme.value)
-}
+// Sync theme when NavBar toggles it
+window.addEventListener("codelume:theme", (e) => {
+  theme.value = e.detail;
+});
 
 // Derive breakpoint set from the comma-separated input
 const editorBreakpoints = computed(() => {
   return new Set(
     breakpointInput.value
-      .split(',')
-      .map(s => parseInt(s.trim()))
-      .filter(n => !isNaN(n) && n > 0)
-  )
-})
+      .split(",")
+      .map((s) => parseInt(s.trim()))
+      .filter((n) => !isNaN(n) && n > 0),
+  );
+});
 
 // Connection status dot color
 const connectionDotClass = computed(() => {
   switch (connectionState.value) {
-    case 'running': return 'dot-green'
-    case 'paused_input':
-    case 'paused_breakpoint': return 'dot-yellow'
-    case 'error': return 'dot-red'
-    default: return 'dot-gray'
+    case "running":
+      return "dot-green";
+    case "paused_input":
+    case "paused_breakpoint":
+      return "dot-yellow";
+    case "error":
+      return "dot-red";
+    default:
+      return "dot-gray";
   }
-})
+});
 
 const examples = {
   bubble: `def bubble_sort(arr):
@@ -212,238 +231,209 @@ print(fib(5))`,
 print(factorial(5))`,
   inputDemo: `name = input("What is your name? ")
 age = input("How old are you? ")
-print(f"Hello {name}, you are {age} years old!")`
-}
+print(f"Hello {name}, you are {age} years old!")`,
+};
 
 const loadLanguages = async () => {
   try {
-    const { data } = await api.get('/code/languages')
-    availableLanguages.value = data
-    if (!availableLanguages.value.find(l => l.id === selectedLanguage.value)) {
-      selectedLanguage.value = availableLanguages.value[0]?.id || 'python'
+    const { data } = await api.get("/code/languages");
+    availableLanguages.value = data;
+    if (
+      !availableLanguages.value.find((l) => l.id === selectedLanguage.value)
+    ) {
+      selectedLanguage.value = availableLanguages.value[0]?.id || "python";
     }
-    updateEditorLanguage(selectedLanguage.value)
+    updateEditorLanguage(selectedLanguage.value);
   } catch (err) {
-    console.error('Failed to load languages', err)
-    availableLanguages.value = [{ id: 'python', name: 'Python 3', monaco_language: 'python' }]
-    updateEditorLanguage(selectedLanguage.value)
+    console.error("Failed to load languages", err);
+    availableLanguages.value = [
+      { id: "python", name: "Python 3", monaco_language: "python" },
+    ];
+    updateEditorLanguage(selectedLanguage.value);
   }
-}
+};
 
 const updateEditorLanguage = (langId) => {
-  const monacoEditor = editorRef.value?.getEditor()
+  const monacoEditor = editorRef.value?.getEditor();
   if (monacoEditor && monaco) {
-    const model = monacoEditor.getModel()
-    const langMeta = availableLanguages.value.find(l => l.id === langId)
-    const monacoLang = langMeta?.monaco_language || langId
+    const model = monacoEditor.getModel();
+    const langMeta = availableLanguages.value.find((l) => l.id === langId);
+    const monacoLang = langMeta?.monaco_language || langId;
     if (model) {
-      monaco.editor.setModelLanguage(model, monacoLang)
+      monaco.editor.setModelLanguage(model, monacoLang);
     }
   }
-}
+};
 
 const onLanguageChange = () => {
-  updateEditorLanguage(selectedLanguage.value)
-  steps.value = []
-  complexity.value = ''
-  aiExplanation.value = ''
-  syntaxError.value = null
-  selectedExample.value = ''
+  updateEditorLanguage(selectedLanguage.value);
+  steps.value = [];
+  complexity.value = "";
+  aiExplanation.value = "";
+  syntaxError.value = null;
+  selectedExample.value = "";
 
-  const monacoEditor = editorRef.value?.getEditor()
-  if (monacoEditor && typeof monaco !== 'undefined') {
-    monaco.editor.setModelMarkers(monacoEditor.getModel(), 'owner', [])
+  const monacoEditor = editorRef.value?.getEditor();
+  if (monacoEditor && typeof monaco !== "undefined") {
+    monaco.editor.setModelMarkers(monacoEditor.getModel(), "owner", []);
   }
 
-  const lang = availableLanguages.value.find(l => l.id === selectedLanguage.value)
+  const lang = availableLanguages.value.find(
+    (l) => l.id === selectedLanguage.value,
+  );
   if (lang?.default_code) {
-    code.value = lang.default_code
+    code.value = lang.default_code;
   }
-  debouncedValidate(code.value)
-}
+  debouncedValidate(code.value);
+};
 
 const loadExample = () => {
   if (selectedExample.value && examples[selectedExample.value]) {
-    code.value = examples[selectedExample.value]
+    code.value = examples[selectedExample.value];
     // Reset trace state so stale results from previous run are not shown
-    aiExplanation.value = ''
-    syntaxError.value = null
-    breakpointInput.value = ''
-    selectedExample.value = ''  // reset dropdown to placeholder
+    aiExplanation.value = "";
+    syntaxError.value = null;
+    breakpointInput.value = "";
+    selectedExample.value = ""; // reset dropdown to placeholder
   }
-}
+};
 
-let validateTimeout = null
+let validateTimeout = null;
 
 const debouncedValidate = (val) => {
-  clearTimeout(validateTimeout)
+  clearTimeout(validateTimeout);
   validateTimeout = setTimeout(async () => {
     try {
-      const { data } = await api.post('/code/validate', {
+      const { data } = await api.post("/code/validate", {
         code: val,
         language: selectedLanguage.value,
-      })
-      const monacoEditor = editorRef.value?.getEditor()
+      });
+      const monacoEditor = editorRef.value?.getEditor();
       if (!data.valid) {
-        syntaxError.value = data
-        if (monacoEditor && typeof monaco !== 'undefined') {
-           const model = monacoEditor.getModel()
-           monaco.editor.setModelMarkers(model, "owner", [{
+        syntaxError.value = data;
+        if (monacoEditor && typeof monaco !== "undefined") {
+          const model = monacoEditor.getModel();
+          monaco.editor.setModelMarkers(model, "owner", [
+            {
               startLineNumber: data.line || 1,
               startColumn: data.col || 1,
               endLineNumber: data.line || 1,
               endColumn: 100,
               message: data.error,
-              severity: monaco.MarkerSeverity.Error
-           }])
+              severity: monaco.MarkerSeverity.Error,
+            },
+          ]);
         }
       } else {
-        syntaxError.value = null
-        if (monacoEditor && typeof monaco !== 'undefined') {
-           monaco.editor.setModelMarkers(monacoEditor.getModel(), "owner", [])
+        syntaxError.value = null;
+        if (monacoEditor && typeof monaco !== "undefined") {
+          monaco.editor.setModelMarkers(monacoEditor.getModel(), "owner", []);
         }
       }
     } catch (err) {
-      console.error('Validation failed', err)
+      console.error("Validation failed", err);
     }
-  }, 500)
-}
+  }, 500);
+};
 
 const analyze = async () => {
   // Clear previous state
-  aiExplanation.value = ''
-  syntaxError.value = null
-  const monacoEditor = editorRef.value?.getEditor()
-  if (monacoEditor && typeof monaco !== 'undefined') {
-    monaco.editor.setModelMarkers(monacoEditor.getModel(), 'owner', [])
+  aiExplanation.value = "";
+  syntaxError.value = null;
+  const monacoEditor = editorRef.value?.getEditor();
+  if (monacoEditor && typeof monaco !== "undefined") {
+    monaco.editor.setModelMarkers(monacoEditor.getModel(), "owner", []);
   }
 
   // Parse breakpoint input
-  const bp = Array.from(editorBreakpoints.value)
+  const bp = Array.from(editorBreakpoints.value);
 
   // Run via WebSocket — steps stream in real-time
-  await startAnalysis(code.value, bp, selectedLanguage.value, aiEnabled.value)
+  await startAnalysis(code.value, bp, selectedLanguage.value, aiEnabled.value);
 
   // Fetch AI Insights if enabled and execution succeeded
   if (aiEnabled.value && !wsError.value) {
-    aiExplanation.value = 'Generating AI explanation... (this may take a few seconds)'
+    aiExplanation.value =
+      "Generating AI explanation... (this may take a few seconds)";
     try {
-      const { data } = await api.post('/code/ai-explain', {
+      const { data } = await api.post("/code/ai-explain", {
         code: code.value,
         language: selectedLanguage.value,
-        ai_mode: true
-      })
+        ai_mode: true,
+      });
       if (data.explanation) {
-        aiExplanation.value = data.explanation
+        aiExplanation.value = data.explanation;
       } else {
-        aiExplanation.value = 'AI could not generate an explanation. Ensure your provider is correctly configured.'
+        aiExplanation.value =
+          "AI could not generate an explanation. Ensure your provider is correctly configured.";
       }
     } catch (e) {
-      aiExplanation.value = 'Error fetching AI explanation: ' + (e.response?.data?.detail || e.message)
+      aiExplanation.value =
+        "Error fetching AI explanation: " +
+        (e.response?.data?.detail || e.message);
     }
   }
-}
+};
 
 const handleStepChange = (idx) => {
-  const step = steps.value[idx]
+  const step = steps.value[idx];
   if (step && editorRef.value) {
-    const monacoEditor = editorRef.value.getEditor()
+    const monacoEditor = editorRef.value.getEditor();
     if (monacoEditor) {
-      monacoEditor.revealLineInCenter(step.line)
+      monacoEditor.revealLineInCenter(step.line);
       monacoEditor.setSelection({
         startLineNumber: step.line,
         startColumn: 1,
         endLineNumber: step.line,
-        endColumn: 100
-      })
+        endColumn: 100,
+      });
     }
   }
-}
-
-const logout = () => {
-  disconnect()
-  localStorage.removeItem('token')
-  router.push({ name: 'login' })
-}
+};
 
 onMounted(async () => {
-  const pendingRaw = localStorage.getItem('pending_analysis')
-  let pendingItem = null
+  const pendingRaw = localStorage.getItem("pending_analysis");
+  let pendingItem = null;
   if (pendingRaw) {
-    localStorage.removeItem('pending_analysis')
+    localStorage.removeItem("pending_analysis");
     try {
-      pendingItem = JSON.parse(pendingRaw)
+      pendingItem = JSON.parse(pendingRaw);
     } catch (e) {
-      console.error('Failed to load pending analysis', e)
+      console.error("Failed to load pending analysis", e);
     }
   }
 
-  await loadLanguages()
+  await loadLanguages();
 
   if (pendingItem) {
     if (pendingItem.language) {
-      selectedLanguage.value = pendingItem.language
-      updateEditorLanguage(selectedLanguage.value)
+      selectedLanguage.value = pendingItem.language;
+      updateEditorLanguage(selectedLanguage.value);
     }
-    code.value = pendingItem.code ?? code.value
-    loadSnapshot(pendingItem.trace_json || [], pendingItem.complexity || '')
+    code.value = pendingItem.code ?? code.value;
+    loadSnapshot(pendingItem.trace_json || [], pendingItem.complexity || "");
   } else {
-    const lang = availableLanguages.value.find(l => l.id === selectedLanguage.value)
+    const lang = availableLanguages.value.find(
+      (l) => l.id === selectedLanguage.value,
+    );
     if (lang?.default_code) {
-      code.value = lang.default_code
+      code.value = lang.default_code;
     }
   }
 
-  debouncedValidate(code.value)
-})
+  debouncedValidate(code.value);
+});
 
 onBeforeUnmount(() => {
-  disconnect()
-})
+  disconnect();
+});
 </script>
 
 <style scoped>
 .dashboard {
-  height: 100vh;
+  height: calc(100vh - 62px);
   display: flex;
   flex-direction: column;
-}
-
-.navbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 1rem 2rem;
-  background: var(--bg-soft);
-  border-bottom: 1px solid var(--border);
-}
-
-.nav-brand {
-  font-size: 1.5rem;
-  font-weight: 700;
-  color: var(--primary);
-}
-
-.nav-links {
-  display: flex;
-  gap: 1.5rem;
-  align-items: center;
-}
-
-.nav-links a {
-  color: var(--text-muted);
-  text-decoration: none;
-  font-weight: 500;
-}
-
-.nav-links a.router-link-active {
-  color: var(--primary);
-}
-
-.logout-btn {
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 0.9rem;
 }
 
 /* ── Connection indicator ── */
@@ -454,10 +444,21 @@ onBeforeUnmount(() => {
   display: inline-block;
   transition: background 0.3s;
 }
-.dot-gray   { background: #6b7280; }
-.dot-green  { background: #22c55e; box-shadow: 0 0 6px #22c55e; }
-.dot-yellow { background: #eab308; box-shadow: 0 0 6px #eab308; }
-.dot-red    { background: #ef4444; box-shadow: 0 0 6px #ef4444; }
+.dot-gray {
+  background: #6b7280;
+}
+.dot-green {
+  background: #22c55e;
+  box-shadow: 0 0 6px #22c55e;
+}
+.dot-yellow {
+  background: #eab308;
+  box-shadow: 0 0 6px #eab308;
+}
+.dot-red {
+  background: #ef4444;
+  box-shadow: 0 0 6px #ef4444;
+}
 
 .main-content {
   flex: 1;
@@ -467,7 +468,8 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
-.left-panel, .right-panel {
+.left-panel,
+.right-panel {
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -475,9 +477,28 @@ onBeforeUnmount(() => {
 
 .panel-header {
   display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+
+.panel-title-row {
+  display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 1rem;
+  gap: 0.75rem;
+}
+
+.editor-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
 }
 
 h2 {
@@ -494,12 +515,27 @@ h2 {
   font-weight: 600;
 }
 
-.complexity-o1 { background: var(--success); }
-.complexity-ologn { background: var(--success); }
-.complexity-on { background: var(--warning); }
-.complexity-onlogn { background: var(--warning); filter: brightness(0.9); }
-.complexity-on2, .complexity-on3, .complexity-o2n { background: var(--error); }
-.complexity-default { background: var(--accent); }
+.complexity-o1 {
+  background: var(--success);
+}
+.complexity-ologn {
+  background: var(--success);
+}
+.complexity-on {
+  background: var(--warning);
+}
+.complexity-onlogn {
+  background: var(--warning);
+  filter: brightness(0.9);
+}
+.complexity-on2,
+.complexity-on3,
+.complexity-o2n {
+  background: var(--error);
+}
+.complexity-default {
+  background: var(--accent);
+}
 
 .analyze-btn {
   background: var(--primary);
@@ -630,7 +666,7 @@ h2 {
   border-radius: 4px;
   color: var(--text);
   padding: 0.35rem 0.6rem;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: "JetBrains Mono", monospace;
   font-size: 0.85rem;
   outline: none;
 }
@@ -701,7 +737,11 @@ h2 {
 
 .ai-box {
   margin-top: 1.5rem;
-  background: linear-gradient(135deg, rgba(99, 102, 241, 0.1) 0%, rgba(139, 92, 246, 0.1) 100%);
+  background: linear-gradient(
+    135deg,
+    rgba(99, 102, 241, 0.1) 0%,
+    rgba(139, 92, 246, 0.1) 100%
+  );
   border: 1px solid var(--primary);
   border-radius: var(--radius);
   padding: 1rem;
@@ -736,7 +776,8 @@ h2 {
   margin-bottom: 0.8em;
 }
 
-.ai-body ul, .ai-body ol {
+.ai-body ul,
+.ai-body ol {
   padding-left: 1.5rem;
   margin-bottom: 1rem;
 }

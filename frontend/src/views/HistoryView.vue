@@ -1,13 +1,5 @@
 <template>
   <div class="history-page">
-    <nav class="navbar">
-      <div class="nav-brand">CodeLume</div>
-      <div class="nav-links">
-        <router-link to="/">Visualizer</router-link>
-        <router-link to="/history">History</router-link>
-        <button @click="logout" class="logout-btn">Logout</button>
-      </div>
-    </nav>
 
     <main class="main-content">
       <div class="header">
@@ -81,56 +73,14 @@ const loadAnalysis = (item) => {
   router.push({ name: 'home' })
 }
 
-const logout = () => {
-  localStorage.removeItem('token')
-  router.push({ name: 'login' })
-}
-
 onMounted(fetchHistory)
 </script>
 
 <style scoped>
 .history-page {
-  min-height: 100vh;
+  min-height: calc(100vh - 62px);
   display: flex;
   flex-direction: column;
-}
-
-.navbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 1rem 2rem;
-  background: var(--bg-soft);
-  border-bottom: 1px solid var(--border);
-}
-
-.nav-brand {
-  font-size: 1.5rem;
-  font-weight: 700;
-  color: var(--primary);
-}
-
-.nav-links {
-  display: flex;
-  gap: 1.5rem;
-  align-items: center;
-}
-
-.nav-links a {
-  color: var(--text-muted);
-  text-decoration: none;
-  font-weight: 500;
-}
-
-.nav-links a.router-link-active {
-  color: var(--primary);
-}
-
-.logout-btn {
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 0.9rem;
 }
 
 .main-content {

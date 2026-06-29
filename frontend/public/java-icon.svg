@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- Cup body -->
+  <path fill="#e76f00" d="M47.6 88.6c0 0-2 1.2-2 3.8 0 2.5 2.7 4.5 6 4.5h29.6c2.7 0 4.7-1.5 4.7-3.7s-1.4-3.9-1.4-3.9L80 72H49z"/>
+  <!-- Cup handle -->
+  <path fill="none" stroke="#e76f00" stroke-width="5" stroke-linecap="round" d="M85.6 74c5.5 0 10 4.5 10 10s-4.5 10-10 10"/>
+  <!-- Steam 1 -->
+  <path fill="none" stroke="#5a5a5a" stroke-width="4" stroke-linecap="round" d="M53 60c0 0-4-6 0-12s0-12 0-12"/>
+  <!-- Steam 2 -->
+  <path fill="none" stroke="#5a5a5a" stroke-width="4" stroke-linecap="round" d="M64 60c0 0-4-6 0-12s0-12 0-12"/>
+  <!-- Steam 3 -->
+  <path fill="none" stroke="#5a5a5a" stroke-width="4" stroke-linecap="round" d="M75 60c0 0-4-6 0-12s0-12 0-12"/>
+  <!-- Saucer -->
+  <ellipse fill="#c05a00" cx="65" cy="97" rx="24" ry="5"/>
+  <!-- "java" text under cup -->
+  <text x="64" y="117" font-family="Arial,sans-serif" font-size="16" font-weight="bold" fill="#e76f00" text-anchor="middle">java</text>
+</svg>
