@@ -9,7 +9,7 @@ const routes = [
   { path: '/compiler', component: () => import('@/views/CompilerView.vue'), meta: { requiresAuth: true } },
   { path: '/explainer', component: () => import('@/views/ExplainerView.vue'), meta: { requiresAuth: true } },
   { path: '/progress', component: () => import('@/views/ProgressView.vue'), meta: { requiresAuth: true } },
-  { path: '/visualizer', component: () => import('@/views/DashboardView.vue'), meta: { requiresAuth: true } },
+  { path: '/visualizer', name: 'dashboard', component: () => import('@/views/DashboardView.vue'), meta: { requiresAuth: true } },
   { path: '/history', component: () => import('@/views/HistoryView.vue'), meta: { requiresAuth: true } },
   { path: '/login', name: 'login', component: () => import('@/views/LoginView.vue') },
   { path: '/register', name: 'register', component: () => import('@/views/RegisterView.vue') },
@@ -18,8 +18,11 @@ const routes = [
 const router = createRouter({ history: createWebHistory(), routes })
 
 router.beforeEach((to, _, next) => {
-  if (to.meta.requiresAuth && !localStorage.getItem('token')) {
+  const isAuthenticated = !!localStorage.getItem('token')
+  if (to.meta.requiresAuth && !isAuthenticated) {
     next({ name: 'login' })
+  } else if ((to.name === 'login' || to.name === 'register') && isAuthenticated) {
+    next({ name: 'home' })
   } else {
     next()
   }

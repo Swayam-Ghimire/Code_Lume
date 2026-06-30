@@ -19,7 +19,7 @@ onMounted(async () => {
       <div class="breadcrumb">
         <router-link to="/home">Home</router-link> / {{ language }}
       </div>
-      <h1>{{ language === "python" ? "🐍 Python 3" : "☕ Java 17" }}</h1>
+      <h1>{{ language === "python" ? "Python 3" : "Java 17" }}</h1>
       <div class="phase-cards">
         <router-link
           v-for="phase in phases"

@@ -163,7 +163,7 @@ async function completeTopic() {
       <!-- Quiz -->
       <section class="quiz-section" v-if="topic.quiz_code">
         <h2>Predict the Output</h2>
-        <pre><code>{{ topic.quiz_code }}</code></pre>
+        <pre class="quiz-code"><code>{{ topic.quiz_code }}</code></pre>
         <div class="quiz-input">
           <input
             v-model="quizAnswer"
@@ -390,9 +390,19 @@ section h2 {
   overflow-x: auto;
 }
 
-.live-code code {
+.live-code code,
+.quiz-code code {
   font-family: "JetBrains Mono", monospace;
   font-size: 0.9rem;
+}
+
+.quiz-code {
+  background: var(--bg);
+  padding: 1rem;
+  border-radius: 8px;
+  margin-bottom: 1rem;
+  overflow-x: auto;
+  white-space: pre;
 }
 
 .quiz-input {

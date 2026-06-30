@@ -70,7 +70,7 @@ const truncateCode = (code) => {
 const loadAnalysis = (item) => {
   // Pass the state to dashboard (simplified for now)
   localStorage.setItem('pending_analysis', JSON.stringify(item))
-  router.push({ name: 'home' })
+  router.push({ name: 'dashboard' })
 }
 
 onMounted(fetchHistory)

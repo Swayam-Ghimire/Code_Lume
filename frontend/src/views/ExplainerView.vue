@@ -24,7 +24,7 @@ async function openConcept(concept) {
 <template>
   <div class="explainer-view">
     <main class="explainer-main">
-      <h1>🔍 Code Explainer</h1>
+      <h1> Code Explainer</h1>
       <p>Paste any code and discover what programming concepts it uses.</p>
       <div class="toolbar">
         <select v-model="selectedLanguage" class="language-select">

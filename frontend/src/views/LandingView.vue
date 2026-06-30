@@ -2,20 +2,21 @@
 import { useRouter } from "vue-router";
 
 const router = useRouter();
+const isauthenticated = localStorage.getItem("token") ? true : false;
 
 const features = [
   {
-    icon: "⚡",
+    icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>`,
     title: "Step-by-Step Visualizer",
     desc: "Watch your Python and Java code execute line by line. Inspect variables, the call stack, and heap in real time.",
   },
   {
-    icon: "📚",
+    icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`,
     title: "Structured Curriculum",
-    desc: "59 topics across Python and Java — from basics to advanced. Every topic comes with theory, live examples, quizzes, and challenges.",
+    desc: "59 topics across Python and Java \u2014 from basics to advanced. Every topic comes with theory, live examples, quizzes, and challenges.",
   },
   {
-    icon: "🔍",
+    icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>`,
     title: "AI Code Explainer",
     desc: "Paste any code snippet and instantly detect programming concepts. Get linked to the relevant learning topics automatically.",
   },
@@ -54,7 +55,7 @@ const steps = [
           CodeLume is an interactive platform that visualizes code execution
           step by step — so you truly understand what happens under the hood.
         </p>
-        <div class="hero-cta">
+        <div v-if="!isauthenticated" class="hero-cta">
           <router-link to="/register" class="btn-hero-primary"
             >Get started free</router-link
           >
@@ -105,7 +106,7 @@ result <span class="op">=</span> fibonacci(<span class="num">6</span>)
         <h2 class="section-title">Everything you need to understand code</h2>
         <div class="feature-grid">
           <div v-for="f in features" :key="f.title" class="feature-card">
-            <div class="feature-icon">{{ f.icon }}</div>
+            <div class="feature-icon" v-html="f.icon"></div>
             <h3>{{ f.title }}</h3>
             <p>{{ f.desc }}</p>
           </div>
@@ -136,7 +137,10 @@ result <span class="op">=</span> fibonacci(<span class="num">6</span>)
           Join learners who are already visualizing, understanding, and
           improving.
         </p>
-        <router-link to="/register" class="btn-hero-primary"
+        <router-link
+          v-if="!isauthenticated"
+          to="/register"
+          class="btn-hero-primary"
           >Start for free</router-link
         >
       </div>
@@ -164,13 +168,10 @@ result <span class="op">=</span> fibonacci(<span class="num">6</span>)
   justify-content: space-between;
   gap: 4rem;
   padding: 5rem 6rem 5rem;
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--primary) 6%, var(--bg)) 0%,
-    var(--bg) 60%
-  );
+  background: var(--gradient-hero);
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
+  transition: background 0.35s ease;
 }
 
 .hero-inner {
@@ -225,7 +226,7 @@ result <span class="op">=</span> fibonacci(<span class="num">6</span>)
 .btn-hero-primary {
   display: inline-flex;
   align-items: center;
-  background: var(--primary);
+  background: var(--gradient-primary);
   color: #fff;
   text-decoration: none;
   padding: 0.75rem 1.75rem;
@@ -233,13 +234,15 @@ result <span class="op">=</span> fibonacci(<span class="num">6</span>)
   font-size: 1rem;
   font-weight: 700;
   transition:
-    background 0.2s,
-    transform 0.15s;
+    box-shadow 0.25s ease,
+    transform 0.15s ease,
+    filter 0.2s ease;
 }
 
 .btn-hero-primary:hover {
-  background: var(--primary-hover);
-  transform: translateY(-1px);
+  box-shadow: var(--shadow-glow-hover);
+  transform: translateY(-2px);
+  filter: brightness(1.05);
 }
 
 .btn-hero-ghost {
@@ -410,18 +413,37 @@ result <span class="op">=</span> fibonacci(<span class="num">6</span>)
   border-radius: var(--radius);
   padding: 2rem;
   transition:
-    transform 0.2s,
-    border-color 0.2s;
+    transform 0.25s ease,
+    border-color 0.25s ease,
+    box-shadow 0.25s ease;
 }
 
 .feature-card:hover {
-  transform: translateY(-4px);
-  border-color: var(--primary);
+  transform: translateY(-5px);
+  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+  box-shadow:
+    var(--shadow-lg),
+    0 0 0 1px color-mix(in srgb, var(--primary) 12%, transparent);
 }
 
 .feature-icon {
-  font-size: 2rem;
-  margin-bottom: 1rem;
+  width: 52px;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  border-radius: 12px;
+  color: var(--primary);
+  margin-bottom: 1.25rem;
+  transition:
+    background 0.25s ease,
+    transform 0.25s ease;
+}
+
+.feature-card:hover .feature-icon {
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  transform: scale(1.05);
 }
 
 .feature-card h3 {
@@ -457,15 +479,29 @@ result <span class="op">=</span> fibonacci(<span class="num">6</span>)
   background: var(--bg-soft);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+  transition:
+    transform 0.25s ease,
+    box-shadow 0.25s ease,
+    border-color 0.25s ease;
+}
+
+.step-card:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow);
+  border-color: color-mix(in srgb, var(--primary) 30%, transparent);
 }
 
 .step-num {
   font-size: 2rem;
   font-weight: 800;
-  color: var(--primary);
-  opacity: 0.4;
+  background: var(--gradient-text);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
   margin-bottom: 0.75rem;
   font-variant-numeric: tabular-nums;
+  animation: gradient-flow 6s ease infinite;
 }
 
 .step-card h3 {
@@ -483,7 +519,22 @@ result <span class="op">=</span> fibonacci(<span class="num">6</span>)
 /* ── CTA Banner ── */
 .cta-banner {
   padding: 5rem 0;
-  background: var(--bg);
+  background: color-mix(in srgb, var(--primary) 5%, var(--bg));
+  border-top: 1px solid color-mix(in srgb, var(--primary) 15%, transparent);
+  position: relative;
+  overflow: hidden;
+}
+
+.cta-banner::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse 60% 80% at 50% 50%,
+    color-mix(in srgb, var(--primary) 8%, transparent),
+    transparent
+  );
+  pointer-events: none;
 }
 
 .cta-inner {

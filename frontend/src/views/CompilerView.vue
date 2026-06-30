@@ -69,7 +69,7 @@ async function openConcept(concept) {
             :disabled="explaining"
             class="btn-explain"
           >
-            {{ explaining ? "Analyzing..." : "🔍 Explain" }}
+            {{ explaining ? "Analyzing..." : "Explain" }}
           </button>
         </div>
         <MonacoEditor

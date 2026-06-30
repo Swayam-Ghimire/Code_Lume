@@ -13,7 +13,7 @@ onMounted(async () => {
 <template>
   <div class="progress-view">
     <main v-if="progress">
-      <h1>📊 Your Progress</h1>
+      <h1>Your Progress</h1>
       <p class="overall">
         {{ progress.total_completed }} / {{ progress.total_topics }} topics —
         {{ progress.overall_pct }}%
@@ -30,7 +30,7 @@ onMounted(async () => {
         :key="lang.slug"
         class="lang-section"
       >
-        <h2>{{ lang.slug === "python" ? "🐍" : "☕" }} {{ lang.name }}</h2>
+        <h2> {{ lang.name }}</h2>
         <p>{{ lang.completed }}/{{ lang.total }} — {{ lang.pct }}%</p>
         <div class="progress-bar">
           <div class="progress-fill" :style="{ width: lang.pct + '%' }"></div>

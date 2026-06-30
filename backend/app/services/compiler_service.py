@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 PISTON_RUNTIMES: dict[str, dict[str, str]] = {
     "python": {"language": "python", "version": "3.10.0", "file": "code.py"},
-    "java":   {"language": "java",   "version": "15.0.2", "file": "Main.java"},
+    "java":   {"language": "java",   "version": "15.0.2", "file": "Main"},    # Piston appends .java automatically
 }
 
 _RUN_TIMEOUT_MS     = 3_000
@@ -85,11 +85,25 @@ async def run_code(code: str, language: str, stdin: str = "") -> RunOutput:
     compile_block = data.get("compile")
     run_block = data.get("run", {})
 
+    # Compile failure reported in the dedicated compile block (most languages)
     if compile_block and compile_block.get("code", 0) != 0:
         return RunOutput(
             stdout="",
             stderr=compile_block.get("stderr", "") or compile_block.get("output", ""),
             exit_code=compile_block.get("code", 1),
+            timed_out=False,
+            compile_error=True,
+        )
+
+    # Some Piston runtimes (Java 15) fold compile errors into the run block.
+    # Detect by checking for the canonical javac failure marker in stderr.
+    run_stderr = run_block.get("stderr", "")
+    run_exit = run_block.get("code", 0)
+    if run_exit != 0 and "error: compilation failed" in run_stderr:
+        return RunOutput(
+            stdout="",
+            stderr=run_stderr,
+            exit_code=run_exit,
             timed_out=False,
             compile_error=True,
         )

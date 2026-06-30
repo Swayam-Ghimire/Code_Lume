@@ -1,6 +1,7 @@
 <script setup>
 import { ref, watch } from "vue";
 import { useRouter, useRoute } from "vue-router";
+import api from "@/api.js";
 
 const router = useRouter();
 const route = useRoute();
@@ -25,7 +26,12 @@ function toggleTheme() {
   );
 }
 
-function logout() {
+async function logout() {
+  try {
+    await api.post("/auth/logout");
+  } catch {
+    // ignore — we still clear local state
+  }
   localStorage.removeItem("token");
   isLoggedIn.value = false;
   router.push("/");
@@ -44,8 +50,39 @@ function logout() {
           theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'
         "
       >
-        <span v-if="theme === 'light'">🌙</span>
-        <span v-else>☀️</span>
+        <!-- Moon — visible in light mode -->
+        <svg
+          v-if="theme === 'light'"
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+        </svg>
+        <!-- Sun — visible in dark mode -->
+        <svg
+          v-else
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="5" />
+          <path
+            d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"
+          />
+        </svg>
       </button>
 
       <!-- Unauthenticated -->
@@ -60,12 +97,8 @@ function logout() {
       <template v-else>
         <router-link to="/home" class="nav-link">Home</router-link>
 
-        <div
-          class="nav-dropdown"
-          @mouseenter="learnOpen = true"
-          @mouseleave="learnOpen = false"
-        >
-          <button class="nav-link dropdown-btn">
+        <div class="nav-dropdown">
+          <button class="nav-link dropdown-btn" @click="learnOpen = !learnOpen">
             Learn <span class="caret">▾</span>
           </button>
           <div class="dropdown-panel" v-show="learnOpen">
@@ -74,14 +107,14 @@ function logout() {
               class="dropdown-item"
               @click="learnOpen = false"
             >
-              🐍 Python
+              Python
             </router-link>
             <router-link
               to="/learn/java"
               class="dropdown-item"
               @click="learnOpen = false"
             >
-              ☕ Java
+              Java
             </router-link>
           </div>
         </div>
@@ -104,18 +137,26 @@ function logout() {
   justify-content: space-between;
   padding: 0 2rem;
   height: 62px;
-  background: var(--bg-soft);
+  background: color-mix(in srgb, var(--bg-soft) 92%, transparent);
   border-bottom: 1px solid var(--border);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  transition:
+    background-color 0.35s ease,
+    border-color 0.35s ease;
 }
 
 .navbar-brand {
   font-size: 1.45rem;
   font-weight: 800;
-  color: var(--primary);
-  text-decoration: none;
   letter-spacing: -0.5px;
+  text-decoration: none;
+  background: var(--gradient-text);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  animation: gradient-flow 6s ease infinite;
 }
 
 .navbar-right {
@@ -126,18 +167,27 @@ function logout() {
 
 .theme-toggle {
   background: none;
-  border: none;
+  border: 1px solid transparent;
   font-size: 1.1rem;
   padding: 0.45rem 0.5rem;
   border-radius: 8px;
   cursor: pointer;
-  transition: background 0.2s;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease;
   margin-right: 0.5rem;
   line-height: 1;
 }
 
 .theme-toggle:hover {
-  background: var(--border);
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+  border-color: color-mix(in srgb, var(--primary) 20%, transparent);
+  color: var(--primary);
 }
 
 .nav-link {
@@ -168,20 +218,25 @@ function logout() {
 }
 
 .nav-btn-primary {
-  background: var(--primary);
+  background: var(--gradient-primary);
   color: #fff !important;
   text-decoration: none;
   padding: 0.45rem 1rem;
   border-radius: 8px;
   font-size: 0.9rem;
   font-weight: 600;
-  transition: background 0.2s;
+  transition:
+    box-shadow 0.2s ease,
+    transform 0.15s ease,
+    filter 0.2s ease;
   margin-left: 0.25rem;
   white-space: nowrap;
 }
 
 .nav-btn-primary:hover {
-  background: var(--primary-hover);
+  box-shadow: var(--shadow-glow);
+  transform: translateY(-1px);
+  filter: brightness(1.05);
 }
 
 /* Dropdown */
