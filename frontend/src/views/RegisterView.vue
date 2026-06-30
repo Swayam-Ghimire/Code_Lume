@@ -3,7 +3,7 @@
     <div class="auth-card">
       <h1>CodeLume</h1>
       <p>Create an account to start visualizing</p>
-      
+
       <form @submit.prevent="handleRegister">
         <div class="form-group">
           <label>Full Name</label>
@@ -12,26 +12,41 @@
 
         <div class="form-group">
           <label>Email</label>
-          <input v-model="email" type="email" placeholder="you@example.com" required />
+          <input
+            v-model="email"
+            type="email"
+            placeholder="you@example.com"
+            required
+          />
         </div>
-        
+
         <div class="form-group">
           <label>Password</label>
-          <input v-model="password" type="password" placeholder="••••••••" required />
+          <input
+            v-model="password"
+            type="password"
+            placeholder="••••••••"
+            required
+          />
         </div>
 
         <div class="form-group">
           <label>Confirm Password</label>
-          <input v-model="confirmPassword" type="password" placeholder="••••••••" required />
+          <input
+            v-model="confirmPassword"
+            type="password"
+            placeholder="••••••••"
+            required
+          />
         </div>
-        
+
         <div v-if="error" class="error-msg">{{ error }}</div>
-        
+
         <button type="submit" :disabled="loading">
-          {{ loading ? 'Creating account...' : 'Register' }}
+          {{ loading ? "Creating account..." : "Register" }}
         </button>
       </form>
-      
+
       <p class="auth-footer">
         Already have an account? <router-link to="/login">Login</router-link>
       </p>
@@ -40,50 +55,49 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
-import { useRouter } from 'vue-router'
-import api from '@/api'
+import { ref } from "vue";
+import { useRouter } from "vue-router";
+import api from "@/api";
 
-const email = ref('')
-const name = ref('')
-const password = ref('')
-const confirmPassword = ref('')
-const error = ref('')
-const loading = ref(false)
-const router = useRouter()
+const email = ref("");
+const name = ref("");
+const password = ref("");
+const confirmPassword = ref("");
+const error = ref("");
+const loading = ref(false);
+const router = useRouter();
 
 const handleRegister = async () => {
   if (password.value !== confirmPassword.value) {
-    error.value = 'Passwords do not match'
-    return
+    error.value = "Passwords do not match";
+    return;
   }
-  
-  loading.value = true
-  error.value = ''
+
+  loading.value = true;
+  error.value = "";
   try {
-    await api.post('/auth/register', {
+    await api.post("/auth/register", {
       email: email.value,
       name: name.value,
-      password: password.value
-    })
+      password: password.value,
+    });
     // Auto login after register? Or just redirect to login
-    router.push({ name: 'login' })
+    router.push({ name: "login" });
   } catch (err) {
-    error.value = err.response?.data?.detail || 'Registration failed'
+    error.value = err.response?.data?.detail || "Registration failed";
   } finally {
-    loading.value = false
+    loading.value = false;
   }
-}
+};
 </script>
 
 <style scoped>
 /* Scoped styles same as LoginView for consistency */
 .auth-container {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  min-height: 100vh;
-  padding: 1rem;
+  min-height: calc(100vh - 62px);
 }
 
 .auth-card {
@@ -94,6 +108,7 @@ const handleRegister = async () => {
   max-width: 400px;
   box-shadow: var(--shadow);
   border: 1px solid var(--border);
+  margin-top: 3rem;
 }
 
 h1 {

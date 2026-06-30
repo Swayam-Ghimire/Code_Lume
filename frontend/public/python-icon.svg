@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="pb" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5b9bd5"/>
+      <stop offset="1" stop-color="#306998"/>
+    </linearGradient>
+    <linearGradient id="py" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffe873"/>
+      <stop offset="1" stop-color="#ffd43b"/>
+    </linearGradient>
+  </defs>
+  <!-- Blue snake (top) -->
+  <path fill="url(#pb)" d="M64.2 5.1c-3.9 0-7.5.3-10.7.9C43.9 8 42 13 42 19.5V28h22.5v2.5H28c-6.6 0-12.4 4-14.3 11.6-2.3 9.3-2.4 16.1 0 24.9 1.7 6.4 5.7 10.7 12.3 10.7H32V67.2c0-7.5 6.5-14.1 14.2-14.1H68c6.3 0 11.4-5.2 11.4-11.5V19.5C79.4 12.9 74.1 6.4 64.2 5.1z"/>
+  <circle fill="#fff" cx="53.9" cy="17.8" r="4.5"/>
+  <!-- Yellow snake (bottom) -->
+  <path fill="url(#py)" d="M63.8 122.9c3.9 0 7.5-.3 10.7-.9C84.1 120 86 115 86 108.5V100H63.5v-2.5H100c6.6 0 12.4-4 14.3-11.6 2.3-9.3 2.4-16.1 0-24.9-1.7-6.4-5.7-10.7-12.3-10.7H96V61c0 7.5-6.5 14.1-14.2 14.1H60c-6.3 0-11.4 5.2-11.4 11.5V108.5c0 6.6 5.3 13.1 15.2 14.4z"/>
+  <circle fill="#555" cx="74.1" cy="110.2" r="4.5"/>
+</svg>

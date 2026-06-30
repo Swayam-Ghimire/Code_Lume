@@ -83,3 +83,54 @@ input:focus {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--text-muted);
 }
+
+/* Progress bars */
+.progress-bar {
+  height: 6px;
+  background: var(--border);
+  border-radius: 3px;
+  overflow: hidden;
+  margin: 0.5rem 0;
+}
+.progress-bar.small { height: 4px; }
+.progress-fill {
+  height: 100%;
+  background: var(--primary);
+  border-radius: 3px;
+  transition: width 0.4s ease;
+}
+
+/* Concept chips */
+.concept-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0; }
+.concept-chip {
+  background: var(--bg-soft);
+  border: 1px solid var(--primary);
+  color: var(--primary);
+  padding: 0.3rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.concept-chip:hover { background: var(--primary); color: white; }
+
+/* Difficulty badges */
+.difficulty-badge { font-size: 0.75rem; padding: 0.2rem 0.5rem; border-radius: 4px; }
+.difficulty-badge.beginner { background: #d1fae5; color: #065f46; }
+.difficulty-badge.intermediate { background: #fef3c7; color: #92400e; }
+.difficulty-badge.advanced { background: #fee2e2; color: #991b1b; }
+
+/* Topic nav */
+.topic-nav { display: flex; justify-content: space-between; margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+
+/* Success/error messages */
+.success { color: var(--success); font-weight: 600; }
+.error { color: var(--error); }
+.muted { color: var(--text-muted); }
+
+/* Button variants */
+.btn-run { background: var(--success); color: white; border: none; padding: 0.5rem 1rem; border-radius: var(--radius); cursor: pointer; }
+.btn-visualize { background: var(--primary); color: white; border: none; padding: 0.5rem 1rem; border-radius: var(--radius); cursor: pointer; }
+.btn-explain { background: var(--accent); color: white; border: none; padding: 0.5rem 1rem; border-radius: var(--radius); cursor: pointer; }
+.btn-complete { background: var(--success); color: white; border: none; padding: 0.75rem 1.5rem; border-radius: var(--radius); cursor: pointer; font-size: 1rem; }
+.btn-complete:disabled { opacity: 0.5; cursor: not-allowed; }

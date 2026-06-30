@@ -14,8 +14,8 @@ PISTON_RUNTIMES: dict[str, dict[str, str]] = {
     "java":   {"language": "java",   "version": "15.0.2", "file": "Main.java"},
 }
 
-_RUN_TIMEOUT_MS     = 10_000
-_COMPILE_TIMEOUT_MS = 15_000
+_RUN_TIMEOUT_MS     = 3_000
+_COMPILE_TIMEOUT_MS = 10_000
 
 
 def is_supported(language: str) -> bool:

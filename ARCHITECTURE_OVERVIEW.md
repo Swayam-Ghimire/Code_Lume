@@ -12,6 +12,29 @@ Services + Repos     Piston API (external)
 SQLite
 ```
 
+## Frontend Layer (`frontend/src/`)
+
+| View | Route | Auth |
+|------|-------|------|
+| HomeView | `/` | Public |
+| ModuleView | `/learn/:language` | Public |
+| PhaseView | `/learn/:language/:phase` | Public |
+| TopicView | `/learn/:language/:phase/:slug` | Public |
+| CompilerView | `/compiler` | Public |
+| ExplainerView | `/explainer` | Public |
+| ProgressView | `/progress` | Required |
+| DashboardView (Visualizer) | `/visualizer` | Public |
+| HistoryView | `/history` | Required |
+
+Composables:
+- `useWebSocketAnalyzer` — WebSocket execution state machine
+- `useLearning` — fetch modules/phases/topics/progress from `/learn/*`
+- `useCompiler` — POST to `/compiler/run` and `/compiler/check`
+- `useExplainer` — POST to `/explainer/analyze`, GET `/explainer/concept/{name}`
+
+Key reused components: `MonacoEditor`, `ExecutionPlayback`, `InputModal`
+New components: `ConceptPanel` (slide-in concept detail)
+
 ## API Layer (`app/api/`)
 
 Receives HTTP and WebSocket messages. Validates request shape.

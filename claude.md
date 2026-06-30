@@ -109,10 +109,7 @@ OLLAMA_BASE_URL=http://localhost:11434
 - **Phase 12**: Learning backend API — 8 `/learn/*` endpoints, `get_optional_user`, `_pct()` helper, full test suite.
 - **Phase 13**: Compiler backend — Piston API proxy, `/compiler/run`, `/compiler/check`, `/compiler/languages`, mocked test suite, `pytest.ini`.
 - **Phase 14**: Code explainer backend — `POST /explainer/analyze` (LLM concept detection with curriculum cross-referencing), `GET /explainer/concept/{name}` (concept detail). Graceful degradation when LLM unconfigured.
-
-## Next Phase
-
-- **Phase 15**: Learning frontend — Vue 3 views: HomeView, ModuleView, PhaseView, TopicView (embedded visualizer + quiz + challenge), CompilerView (Run/Visualize/Explain), ExplainerView (concept chips + detail panel), ProgressView.
+- **Phase 15**: Learning frontend — HomeView (module cards), ModuleView, PhaseView, TopicView (theory + live visualizer + quiz + challenge), CompilerView (Run/Visualize/Explain), ExplainerView (concept chips + ConceptPanel), ProgressView. New composables: useLearning, useCompiler, useExplainer. New component: ConceptPanel.
 
 ## Database Schema
 

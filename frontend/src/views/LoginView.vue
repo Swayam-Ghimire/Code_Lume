@@ -3,68 +3,78 @@
     <div class="auth-card">
       <h1>CodeLume</h1>
       <p>Log in to visualize your Python code</p>
-      
+
       <form @submit.prevent="handleLogin">
         <div class="form-group">
           <label>Email</label>
-          <input v-model="email" type="email" placeholder="you@example.com" required />
+          <input
+            v-model="email"
+            type="email"
+            placeholder="you@example.com"
+            required
+          />
         </div>
-        
+
         <div class="form-group">
           <label>Password</label>
-          <input v-model="password" type="password" placeholder="••••••••" required />
+          <input
+            v-model="password"
+            type="password"
+            placeholder="••••••••"
+            required
+          />
         </div>
-        
+
         <div v-if="error" class="error-msg">{{ error }}</div>
-        
+
         <button type="submit" :disabled="loading">
-          {{ loading ? 'Logging in...' : 'Login' }}
+          {{ loading ? "Logging in..." : "Login" }}
         </button>
       </form>
-      
+
       <p class="auth-footer">
-        Don't have an account? <router-link to="/register">Register</router-link>
+        Don't have an account?
+        <router-link to="/register">Register</router-link>
       </p>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref } from 'vue'
-import { useRouter } from 'vue-router'
-import api from '@/api'
+import { ref } from "vue";
+import { useRouter } from "vue-router";
+import api from "@/api";
 
-const email = ref('')
-const password = ref('')
-const error = ref('')
-const loading = ref(false)
-const router = useRouter()
+const email = ref("");
+const password = ref("");
+const error = ref("");
+const loading = ref(false);
+const router = useRouter();
 
 const handleLogin = async () => {
-  loading.ref = true
-  error.value = ''
+  loading.ref = true;
+  error.value = "";
   try {
-    const { data } = await api.post('/auth/login', {
+    const { data } = await api.post("/auth/login", {
       email: email.value,
-      password: password.value
-    })
-    localStorage.setItem('token', data.access_token)
-    router.push({ name: 'home' })
+      password: password.value,
+    });
+    localStorage.setItem("token", data.access_token);
+    router.push({ name: "home" });
   } catch (err) {
-    error.value = err.response?.data?.detail || 'Login failed'
+    error.value = err.response?.data?.detail || "Login failed";
   } finally {
-    loading.value = false
+    loading.value = false;
   }
-}
+};
 </script>
 
 <style scoped>
 .auth-container {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  min-height: 100vh;
-  padding: 1rem;
+  min-height: calc(100vh - 62px);
 }
 
 .auth-card {
@@ -75,6 +85,7 @@ const handleLogin = async () => {
   max-width: 400px;
   box-shadow: var(--shadow);
   border: 1px solid var(--border);
+  margin-top: 3rem;
 }
 
 h1 {
