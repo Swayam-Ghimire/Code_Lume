@@ -91,10 +91,16 @@ async function checkChallenge() {
     challengeResult.value = result;
     if (result?.passed) challengePassed.value = true;
   } catch (e) {
-    checkError.value =
-      e.response?.data?.detail ||
-      e.message ||
-      "Could not reach the compiler. Is the backend running?";
+    // 503 = execution engine unavailable
+    if (e.response?.status === 503) {
+      checkError.value = e.response?.data?.detail ||
+        "Execution engine is unavailable. Make sure the Piston service is running (docker compose up -d).";
+    } else {
+      checkError.value =
+        e.response?.data?.detail ||
+        e.message ||
+        "Could not reach the compiler. Is the backend running?";
+    }
   } finally {
     checking.value = false;
   }
@@ -219,7 +225,7 @@ async function completeTopic() {
 
         <!-- Compiler / network error -->
         <p v-if="checkError" class="error check-error">
-          {{ checkError }}
+          ⚠️ {{ checkError }}
         </p>
 
         <!-- Visualizer WebSocket error -->
@@ -228,20 +234,39 @@ async function completeTopic() {
         </p>
 
         <p v-if="challengeResult?.passed" class="success">
-          Correct! Your output matches.
-        </p>
-        <p v-if="challengeResult && !challengeResult.passed" class="error">
-          Got: <code>{{ challengeResult.actual_output }}</code> — Expected:
-          <code>{{ challengeResult.expected_output }}</code>
+          ✅ Correct! Your output matches.
         </p>
 
-        <!-- Compile / timeout feedback -->
-        <p v-if="challengeResult?.compile_error" class="error">
-          Compilation error — check your syntax.
-        </p>
+        <!-- Compile error: show stderr -->
+        <div v-if="challengeResult && !challengeResult.passed && challengeResult.compile_error" class="result-box error-box">
+          <div class="result-label">Compilation Error</div>
+          <pre class="result-output"><code>{{ challengeResult.stderr }}</code></pre>
+        </div>
+
+        <!-- Runtime timeout -->
         <p v-if="challengeResult?.timed_out" class="error">
-          Execution timed out.
+          ⏱ Execution timed out — check for infinite loops.
         </p>
+
+        <!-- Wrong output: show got vs expected -->
+        <div
+          v-if="challengeResult && !challengeResult.passed && !challengeResult.compile_error && !challengeResult.timed_out"
+          class="result-box error-box"
+        >
+          <div class="result-row">
+            <div class="result-col">
+              <div class="result-label">Got</div>
+              <pre class="result-output"><code>{{ challengeResult.actual_output || '(no output)' }}</code></pre>
+            </div>
+            <div class="result-col">
+              <div class="result-label">Expected</div>
+              <pre class="result-output"><code>{{ challengeResult.expected_output }}</code></pre>
+            </div>
+          </div>
+          <p v-if="challengeResult.stderr" class="stderr-note">
+            Stderr: <code>{{ challengeResult.stderr }}</code>
+          </p>
+        </div>
 
         <ExecutionPlayback
           v-if="steps.length && analyzing === false && challengeCode"
@@ -502,6 +527,62 @@ section h2 {
 
 .check-error {
   margin-bottom: 0.5rem;
+}
+
+.result-box {
+  border-radius: var(--radius);
+  padding: 0.85rem 1rem;
+  margin-top: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.error-box {
+  background: color-mix(in srgb, var(--error) 8%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--error) 30%, transparent);
+}
+
+.result-row {
+  display: flex;
+  gap: 1rem;
+}
+
+.result-col {
+  flex: 1;
+  min-width: 0;
+}
+
+.result-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--error);
+  margin-bottom: 0.3rem;
+}
+
+.result-output {
+  margin: 0;
+  background: none;
+  padding: 0;
+}
+
+.result-output code {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.85rem;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.stderr-note {
+  margin-top: 0.5rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.stderr-note code {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.8rem;
 }
 
 .complete-section {
