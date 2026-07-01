@@ -8,17 +8,17 @@ const features = [
   {
     icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>`,
     title: "Step-by-Step Visualizer",
-    desc: "Watch your Python and Java code execute line by line. Inspect variables, the call stack, and heap in real time.",
+    desc: "Watch your code execute line by line in real time. Inspect how variables change, trace the call stack, and observe memory to see exactly what your program does at every step.",
   },
   {
     icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`,
     title: "Structured Curriculum",
-    desc: "59 topics across Python and Java \u2014 from basics to advanced. Every topic comes with theory, live examples, quizzes, and challenges.",
+    desc: "Systematic topics covering Python and Java, from basic fundamentals to core concepts, with more languages on the way. Every topic includes theory, live examples, quizzes, and coding challenges.",
   },
   {
     icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>`,
     title: "AI Code Explainer",
-    desc: "Paste any code snippet and instantly detect programming concepts. Get linked to the relevant learning topics automatically.",
+    desc: "Paste any code snippet and instantly understand what it does. CodeLume detects the programming concepts used and links you to the relevant learning topics automatically.",
   },
 ];
 
@@ -26,17 +26,17 @@ const steps = [
   {
     num: "01",
     title: "Create your account",
-    desc: "Sign up for free. No credit card needed.",
+    desc: "Sign up for free. No credit card, no setup required.",
   },
   {
     num: "02",
     title: "Pick a language",
-    desc: "Choose Python or Java and start with the fundamentals.",
+    desc: "Choose from the available languages and start learning from the fundamentals.",
   },
   {
     num: "03",
     title: "Learn interactively",
-    desc: "Visualize examples, pass quizzes, and complete challenges.",
+    desc: "Visualize code execution, test your knowledge with quizzes, and sharpen your skills with coding challenges.",
   },
 ];
 </script>
@@ -53,7 +53,7 @@ const steps = [
         </h1>
         <p class="hero-sub">
           CodeLume is an interactive platform that visualizes code execution
-          step by step — so you truly understand what happens under the hood.
+          step by step so you truly understand what happens under the hood.
         </p>
         <div v-if="!isauthenticated" class="hero-cta">
           <router-link to="/register" class="btn-hero-primary"
@@ -62,7 +62,7 @@ const steps = [
           <router-link to="/login" class="btn-hero-ghost">Log in</router-link>
         </div>
         <p class="hero-note">
-          Supports Python 3 &amp; Java 17 &mdash; no setup required.
+          Currently supports Python &amp; Java &mdash; with more languages coming soon. No setup required.
         </p>
       </div>
 
@@ -146,19 +146,14 @@ result <span class="op">=</span> fibonacci(<span class="num">6</span>)
       </div>
     </section>
 
-    <!-- Footer -->
-    <footer class="landing-footer">
-      <span class="footer-brand">CodeLume</span>
-      <span class="footer-copy">Built with FastAPI &amp; Vue 3</span>
-    </footer>
   </div>
 </template>
 
 <style scoped>
 .landing {
-  min-height: 100vh;
   display: flex;
   flex-direction: column;
+  flex: 1;
 }
 
 /* ── Hero ── */
@@ -558,23 +553,6 @@ result <span class="op">=</span> fibonacci(<span class="num">6</span>)
   margin-bottom: 0.5rem;
 }
 
-/* ── Footer ── */
-.landing-footer {
-  padding: 1.5rem 2rem;
-  border-top: 1px solid var(--border);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 0.85rem;
-  color: var(--text-muted);
-  background: var(--bg-soft);
-  margin-top: auto;
-}
-
-.footer-brand {
-  font-weight: 700;
-  color: var(--primary);
-}
 
 @media (max-width: 900px) {
   .hero {

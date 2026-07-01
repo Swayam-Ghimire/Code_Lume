@@ -65,6 +65,10 @@ def _get_or_create_topic(db, phase_id: int, data: dict):
         Topic.slug == data["slug"]
     ).first()
     if existing:
+        for key, value in data.items():
+            setattr(existing, key, value)
+        db.commit()
+        db.refresh(existing)
         return existing
     topic = Topic(phase_id=phase_id, **data)
     db.add(topic)
@@ -98,7 +102,7 @@ def _seed_all(db):
 
             for topic_data in phase_data["topics"]:
                 _get_or_create_topic(db, phase.id, topic_data)
-                print(f"[seed]     ✓ {topic_data['slug']}")
+                print(f"[seed]     OK {topic_data['slug']}")
                 total_topics += 1
 
     print(f"\n[seed] Done. 2 languages, 5 phases, {total_topics} topics seeded.")

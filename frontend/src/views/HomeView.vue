@@ -17,17 +17,20 @@ const quickLinks = [
   {
     to: "/explainer",
     label: "Explainer",
-    desc: "Detect concepts in any code",
+    icon: "🔍",
+    desc: "Not sure what a piece of code does? Paste any snippet into the Explainer and it will instantly identify the programming concepts being used, like loops, recursion, object-oriented patterns, and more. It then links each concept directly to the matching lesson in our curriculum so you can learn the theory behind the code.",
   },
   {
     to: "/visualizer",
     label: "Visualizer",
-    desc: "Step-by-step execution trace",
+    icon: "▶️",
+    desc: "The Visualizer lets you run your code step by step and watch exactly how it executes. At each line, you can inspect variable values, see the call stack, and understand control flow in real time. Think of it as a debugger built for learning, perfect for understanding recursion, loops, and complex logic.",
   },
   {
     to: "/history",
     label: "History",
-    desc: "Your past visualizations",
+    icon: "📋",
+    desc: "Every visualization you run is automatically saved to your History. Come back anytime to revisit past sessions, review how a program executed, or compare different approaches to the same problem. Your learning journey is always just a click away.",
   },
 ];
 
@@ -44,7 +47,8 @@ function langProgress(slug) {
       <div class="page-header">
         <h1>Welcome back</h1>
         <p class="subtitle">
-          Pick up where you left off or explore something new.
+          Pick up where you left off, explore a new topic, or try one of the
+          tools below to deepen your understanding.
         </p>
       </div>
 
@@ -66,7 +70,7 @@ function langProgress(slug) {
               />
               <div>
                 <div class="pc-name">{{ mod.name }}</div>
-                <div class="pc-meta">{{ mod.total_topics }} topics</div>
+                <div class="pc-meta">Systematic topics from basics to core concepts</div>
               </div>
             </div>
 
@@ -129,11 +133,12 @@ function langProgress(slug) {
             :to="q.to"
             class="quick-card"
           >
-            <span class="qc-arrow">→</span>
-            <div>
-              <div class="qc-label">{{ q.label }}</div>
-              <div class="qc-desc">{{ q.desc }}</div>
+            <div class="qc-header">
+              <span class="qc-icon">{{ q.icon }}</span>
+              <span class="qc-label">{{ q.label }}</span>
+              <span class="qc-arrow">→</span>
             </div>
+            <p class="qc-desc">{{ q.desc }}</p>
           </router-link>
         </div>
       </section>
@@ -320,47 +325,62 @@ function langProgress(slug) {
 /* Quick access cards */
 .quick-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 1rem;
+  grid-template-columns: 1fr;
+  gap: 1.25rem;
 }
 
 .quick-card {
   background: var(--bg-soft);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 1.25rem 1.4rem;
+  padding: 1.5rem 1.6rem;
   text-decoration: none;
   color: var(--text);
   display: flex;
-  align-items: center;
-  gap: 1rem;
+  flex-direction: column;
+  gap: 0.75rem;
   transition:
     transform 0.2s,
-    border-color 0.2s;
+    border-color 0.2s,
+    box-shadow 0.2s;
 }
 
 .quick-card:hover {
   transform: translateY(-3px);
   border-color: var(--primary);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+}
+
+.qc-header {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.qc-icon {
+  font-size: 1.3rem;
+  flex-shrink: 0;
 }
 
 .qc-arrow {
-  font-size: 1.2rem;
+  font-size: 1.1rem;
   color: var(--primary);
   font-weight: 700;
+  margin-left: auto;
   flex-shrink: 0;
 }
 
 .qc-label {
-  font-size: 0.95rem;
+  font-size: 1.05rem;
   font-weight: 700;
   color: var(--text);
-  margin-bottom: 0.2rem;
 }
 
 .qc-desc {
-  font-size: 0.8rem;
+  font-size: 0.88rem;
   color: var(--text-muted);
+  line-height: 1.6;
+  margin: 0;
 }
 
 @media (max-width: 640px) {
